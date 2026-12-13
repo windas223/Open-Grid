@@ -46,7 +46,7 @@ namespace ProjectInfo
 {
     const char* const  projectName    = "Spectra_grid";
     const char* const  companyName    = "Spectra";
-    const char* const  versionString  = "16.17.0";
-    const int          versionNumber  = 0x101100;
+    const char* const  versionString  = "0.1.0";
+    const int          versionNumber  = 0x100;
 }
 #endif

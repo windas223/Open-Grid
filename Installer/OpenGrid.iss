@@ -11,7 +11,12 @@
 #define SrcRoot      ".."
 #define BuildDir     SrcRoot + "\Output\Release"
 ; version comes from the built exe (resources.rc), so installer and binary never disagree
-#define AppVersion   GetVersionNumbersString(BuildDir + "\Spectra_grid.exe")
+#define VerMajor 0
+#define VerMinor 0
+#define VerRev   0
+#define VerBuild 0
+#expr GetVersionComponents(BuildDir + "\Spectra_grid.exe", VerMajor, VerMinor, VerRev, VerBuild)
+#define AppVersion   Str(VerMajor) + "." + Str(VerMinor) + "." + Str(VerRev)
 #define AppURL       "https://github.com/windas223/Open-Grid"
 
 [Setup]

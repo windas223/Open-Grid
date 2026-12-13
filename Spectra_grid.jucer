@@ -2,7 +2,7 @@
 
 <JUCERPROJECT id="uKSdPY" name="Spectra_grid" projectType="audioplug" useAppConfig="0"
               addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" companyName="Open Grid"
-              version="20.0.0" pluginName="Open Grid" pluginDesc="Modular grid synth / effect builder"
+              version="0.1.0" pluginName="Open Grid" pluginDesc="Modular grid synth / effect builder"
               pluginManufacturer="Open Grid" pluginManufacturerCode="SpGr" pluginCode="SpGd"
               pluginFormats="buildVST3,buildStandalone" pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn,pluginProducesMidiOut"
               pluginVST3Category="Instrument|Synth" cppLanguageStandard="20" defines="JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1&#10;SG_TEMPO_RANK_PUBLIC=1">

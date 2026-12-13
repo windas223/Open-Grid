@@ -25,7 +25,7 @@ winget install --id JRSoftware.InnoSetup -e
    git status --short --ignored
    ```
    Do repo nie powinny trafić: `Output/`, `Backup_*/`, `Builds/*/x64/`, `*.private.inc`, logi, nagrania, próbki z FL Cloud. `.gitignore` to już pokrywa, ale warto rzucić okiem na listę.
-5. **Wersja**: ustaw jedną wersję w Projucerze (teraz `.jucer` = 20.0.0, a binarki = 16.17.0) i zapisz projekt, albo popraw `resources.rc` / vcxproj. Instalator bierze wersję z exe automatycznie.
+5. **Wersja**: od 2026-12-13 wszędzie 0.1.0 (`.jucer`, vcxproj, `resources.rc`, `JuceLibraryCode`). Przy kolejnej wersji zmień ją w Projucerze i zapisz albo popraw te same pliki. Instalator bierze wersję z exe automatycznie.
 6. **Strona producenta**: w Projucerze zmień `www.Spectra.com` na adres repo (Project Settings > Company Website). `ManufacturerCode` i `PluginCode` zostaw bez zmian.
 
 ## 2. Build wydania
@@ -54,7 +54,7 @@ git add -A
 ```
 
 ```powershell
-git commit -m "Open Grid 20.0.0: public release"
+git commit -m "Open Grid 0.1.0: public release"
 ```
 
 ```powershell
@@ -62,14 +62,14 @@ git push -u origin main
 ```
 
 ```powershell
-git tag v20.0.0
+git tag v0.1.0-alpha
 ```
 
 ```powershell
-git push origin v20.0.0
+git push origin v0.1.0-alpha
 ```
 
-Potem na GitHubie: Releases > Draft a new release > tag `v20.0.0`, załącz `OpenGrid-Setup-<wersja>.exe`, w opisie: co nowego, wymagania (Windows 10/11 x64), SHA256, licencja AGPLv3. Kod źródłowy pod tym samym tagiem spełnia obowiązek udostępnienia źródeł z AGPL.
+Potem na GitHubie: Releases > Draft a new release > tag `v0.1.0-alpha` (zaznacz Set as a pre-release), załącz `OpenGrid-Setup-<wersja>.exe`, w opisie: co nowego, wymagania (Windows 10/11 x64), SHA256, licencja AGPLv3. Kod źródłowy pod tym samym tagiem spełnia obowiązek udostępnienia źródeł z AGPL.
 
 Repo publiczne: Settings > General > Danger Zone > Change visibility (jeśli jest teraz prywatne).
 

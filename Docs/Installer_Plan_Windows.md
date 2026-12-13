@@ -34,7 +34,7 @@ Sprawdzone na `Output/Release/Spectra_grid.exe` i `Spectra_grid.vst3` (dumpbin /
 ## 4. Rzeczy do poprawienia przed wydaniem
 
 1. **Wagi BPM**: zrobione. Od 2026-12-13 `SG_TEMPO_RANK_PUBLIC=1` jest w definicjach projektu (.jucer + vcxproj), więc każdy build (także lokalny) używa wag publicznych, mimo że `SGTempoRankWeights.private.inc` leży na dysku. Skrypt instalatora: `Installer/OpenGrid.iss`, instrukcja publikacji: `Docs/Release_Publishing.md`.
-2. **Nazwy i wersja**: pliki nazywają się `Spectra_grid.exe` / `.vst3`; `.jucer` ma wersję 20.0.0, a `.vcxproj` / `resources.rc` 16.17.0; strona producenta `www.Spectra.com`, bundle ID `com.Spectra.Spectra_grid`. Dla wydania: `Open Grid.exe`, `Open Grid.vst3`, jedna wersja. **Nie zmieniać** `ManufacturerCode` / `PluginCode` (DAW-y rozpoznają po nich zapisane sesje).
+2. **Nazwy i wersja**: pliki nazywają się `Spectra_grid.exe` / `.vst3`; wersja ujednolicona na 0.1.0 (2026-12-13); strona producenta `www.Spectra.com`, bundle ID `com.Spectra.Spectra_grid`. Dla wydania: `Open Grid.exe`, `Open Grid.vst3`, jedna wersja. **Nie zmieniać** `ManufacturerCode` / `PluginCode` (DAW-y rozpoznają po nich zapisane sesje).
 3. **Runtime**: zrobione, Release jest na `/MT` (exe ok. +0,8 MB). Redist niepotrzebny.
 4. **Podpis kodu**: bez certyfikatu SmartScreen pokaże ostrzeżenie. Darmowa opcja dla OSS: SignPath Foundation; inaczej Azure Trusted Signing (płatne, tanie).
 5. Ikona folderu VST3 (opcjonalnie): `desktop.ini` + `PlugIn.ico` w bundlu, zgodnie z konwencją Steinberga.
