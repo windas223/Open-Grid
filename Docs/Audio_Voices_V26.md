@@ -1,0 +1,5 @@
+# V26 — Continuous polyphonic audio voices
+In Settings > Mode enable Audio FX and Continuous polyphonic audio voices. Set the existing voice mode to Poly and choose a voice count. Connect Audio In (or Sidechain In) to a per-voice processor and Audio Out. Host stereo input is shared across voices; each voice runs its own DSP state. Voice-to-global normal routing averages the active voices. MIDI notes do not allocate voices in this opt-in mode; disable it for ordinary MIDI allocation. Old patches default to disabled. Global-only modules remain global; Inspector explains the restriction. Compiler dependency rules still apply. This is parallel processing, not source separation. Hybrid and transient triggering, smooth voice-count transitions and full host validation are not implemented. Start with low output gain.
+
+## V26.1
+Use Options > Audio Processing Mode > Audio FX (Polyphonic) in VST3 or Standalone. Audio FX (Global) disables continuous voices. Set voice count in the existing Voices toolbar. Host bus availability is unchanged.

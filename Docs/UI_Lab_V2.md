@@ -1,0 +1,2 @@
+# UI Lab V2
+Background bounded research (512 candidates), eight column-count niches, geometry checks at 15 viewport sizes, cancellation via Layout menu. Results are applied on the message thread only if the panel snapshot still matches and parameter IDs remain valid. XML discovery and undo retained. Existing complex layouts remain unsupported. Validation simulates layouts, not live responsive rendering. No neural model, visual UX validation or full JUCE build performed.

@@ -1,0 +1,14 @@
+ok   crash guard supported on this platform
+ok   normal call returns kNone
+ok   null pointer write caught
+ok   second null write caught (signal not left blocked)
+ok   integer divide by zero caught
+ok   stack overflow caught (stack overflow (endless recursion or a huge local array))
+ok   escaping C++ exception caught
+ok   endless loop stopped by the watchdog after 317 ms
+ok   thread still healthy after all faults
+ok   8 threads crash / hang concurrently, all isolated
+ok   guarded call overhead 68 ns (one per block)
+ok   fault counter 14
+
+ALL PASS

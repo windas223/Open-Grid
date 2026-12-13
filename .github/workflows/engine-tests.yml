@@ -1,0 +1,19 @@
+# Runs the engine test suites on every push / pull request (no JUCE needed).
+name: engine tests
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # x64 and ARM64 (Windows on ARM, Linux aarch64, Apple silicon on macos-latest)
+        os: [windows-latest, windows-11-arm, ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S Tools -B build-tests -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build-tests --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build-tests -C Release --output-on-failure --parallel 2

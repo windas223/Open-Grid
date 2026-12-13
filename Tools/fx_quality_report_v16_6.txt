@@ -1,0 +1,41 @@
+=== FX quality (new modules, with targets) ===
+
+[Reverb] impulse response, Decay 2.5 s, Mix 100%, Predelay 0
+  T60: 250 Hz 2.82 s | 1 kHz 2.51 s | 4 kHz 2.19 s   (set 2.5 s)
+  echo density reaches 0.9 (diffuse) after: 75 ms
+  tail colouration (spectral roughness, 5.6 dB = ideal noise): 6.47 dB
+  L/R correlation of the tail: -0.005
+  CPU: 1.25% of one core (stereo, 48 kHz)
+  [ok] mid-band T60 within 0.35 s of the setting
+  [ok] diffuse (echo density 0.9) within 80 ms (Hall; v16.5: 85 ms)
+  [ok] no metallic ringing in the tail (roughness < 6.6 dB)
+  [ok] wide, decorrelated stereo tail
+  multiband decay (Decay 2 s, Bass x2, Damping 0.6): 100 Hz 3.69 s | 1 kHz 2.02 s | 6 kHz 1.26 s
+  [ok] bass decays longer, highs shorter (multiband decay)
+  freeze: level at 1 s 0.1540, at 5 s 0.1214 (-2.1 dB)
+  [ok] freeze holds the tail
+
+[Vocoder] saw chord carrier, synthetic speech modulator (vowels + 's')
+  spectral envelope match (1/3-octave levels vs carrier x voice envelope, voiced frames): 0.776
+  sibilance: 's' high band vs vowels in the output: +18.1 dB
+  output level -19.1 dBFS rms (modulator -27.2 dBFS)
+  CPU: 2.72% of one core
+  [ok] the output follows the voice's spectral envelope (corr > 0.75; v16.5 vocoder: 0.50)
+  [ok] 's' sounds come through (sibilance > +3 dB)
+
+[Freq Shifter] +100 Hz shift, unwanted sideband rejection
+      40 Hz -> wanted    140 Hz   -6.0 dB, image     60 Hz  -97.9 dB  => rejection  91.8 dB
+     100 Hz -> wanted    200 Hz   -6.0 dB, image      0 Hz -138.6 dB  => rejection 132.6 dB
+     300 Hz -> wanted    400 Hz   -6.0 dB, image    200 Hz -115.1 dB  => rejection 109.1 dB
+    1000 Hz -> wanted   1100 Hz   -6.0 dB, image    900 Hz -117.5 dB  => rejection 111.5 dB
+    5000 Hz -> wanted   5100 Hz   -6.0 dB, image   4900 Hz -111.7 dB  => rejection 105.7 dB
+   12000 Hz -> wanted  12100 Hz   -6.0 dB, image  11900 Hz -143.9 dB  => rejection 137.9 dB
+   18000 Hz -> wanted  18100 Hz   -6.0 dB, image  17900 Hz -111.8 dB  => rejection 105.7 dB
+  worst unwanted sideband: -91.8 dB
+  [ok] unwanted sideband below -80 dB from 40 Hz to 18 kHz
+  aliasing: 22.5 kHz shifted up 3 kHz folds back to 22.5 kHz at -80.6 dBFS (input -6 dBFS)
+  [ok] no fold-back aliasing above Nyquist (< -50 dBFS)
+  feedback 0.7 (barber-pole): peak 0.58, finite yes
+  [ok] stable feedback
+
+ALL PASS

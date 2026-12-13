@@ -1,0 +1,35 @@
+=== Sampler WARP (engine) ===
+  analysis ready after 815 ms (background thread): 100.000 BPM, 8 beats, 333 partial tracks
+  ok   the sampler detects 100 BPM on its own (sample-accurate)
+  root note, speed 1: Warp vs the classic sampler, max difference 1.2e-06
+  ok   Warp at 1:1 is transparent (identical to plain playback)
+     beat 1: want 22500.0 got 22509.0
+     beat 2: want 45000.0 got 45009.0
+     beat 3: want 67500.0 got 67509.0
+     beat 4: want 90000.0 got 90010.0
+     beat 5: want 112500.0 got 112509.0
+     beat 6: want 135000.0 got 135012.0
+  synced to 128 BPM: worst beat offset 12.0 samples, length 3.750 s (loop 4.800 s at 100 BPM)
+  ok   synced loop: beats on the host grid (within 0.5 ms)
+     beat 1: want 28800.0 got 28800.0
+     beat 2: want 57600.0 got 57600.0
+     beat 3: want 86400.0 got 86400.0
+     beat 4: want 115200.0 got 115201.0
+     beat 5: want 144000.0 got 144000.0
+     beat 6: want 172800.0 got 172800.0
+  one octave up: worst beat offset 1.0 samples
+  ok   pitch changes without changing the timing
+     beat 1: want 57600.0 got 57599.0
+     beat 2: want 115200.0 got 115202.0
+     beat 3: want 172800.0 got 172799.0
+     beat 4: want 230400.0 got 230402.0
+     beat 5: want 288000.0 got 287999.0
+     beat 6: want 345600.0 got 345607.0
+  half speed: worst beat offset 7.0 samples
+  ok   half speed: beats at twice the distance (within 1 ms)
+  pad looped at 0.8x for 14.4 s (loop points 20 % / 83 %): quietest 100 ms rms 0.1027, worst 3rd difference 0.00021 (pad itself 0.00018)
+  ok   the loop keeps playing, the wraps are seamless
+  new sample: 140.000 BPM
+  ok   loading another sample re-detects the tempo
+
+ALL PASSED (0 failures)

@@ -1,0 +1,53 @@
+Spectral Denoise
+    noise alone: -11.8 dB, tone alone: +0.00 dB, tone+noise: noise band 3-12 kHz 11.9 dB lower, tone kept -0.01 dB
+  ok   finite
+  ok   adaptive mode removes steady noise (> 10 dB at the default threshold)
+    threshold 12 dB: noise alone -22.4 dB
+  ok   a higher threshold removes more (> 18 dB)
+  ok   a clean tone passes (+-1.5 dB)
+  ok   noise under a tone reduced > 10 dB
+    learned profile (1 s of noise, Adaptive 0): noise band reduced 11.5 dB, tone -0.0 dB
+  ok   learned profile reduces noise, keeps the tone
+Spectral Pitch
+    440 Hz: +12 st -> 879.8 Hz, -7 st -> 293.5 Hz, +150 Hz shift -> 590.3 Hz; level -1.2 dB
+  ok   octave up
+  ok   fifth down
+  ok   linear frequency shift
+  ok   level kept
+    formant at 1.5 kHz, +7 st: energy 1.5k vs 2.25k  preserve +16.0 dB, shift -7.8 dB
+  ok   Preserve keeps the formant in place
+Spectral Delay
+    burst at 100 ms -> first echo after 247 ms, second echo 5.3 dB below
+  ok   finite
+  ok   echo at the set time
+  ok   feedback repeats ~6 dB lower
+Spectral Morph
+    morph 0 -> 440 Hz, morph 1 -> 1300 Hz
+  ok   morph goes from A to B
+    duck: noise dips 14.3 dB more around B's 1.3 kHz than elsewhere
+  ok   frequency-selective sidechain ducking
+  ok   vocode makes sound
+Spectral Dynamics
+    resonance at 3 kHz above the noise: 27.5 dB -> 7.5 dB
+  ok   suppress tames the resonance (> 6 dB)
+  ok   smooth noise is left mostly alone
+Spectral Split
+    peaks: tonal 0.30 transient 0.64 noise 0.00 (finite 1 1 1)
+    tonal + transient + noise vs input: -38.8 dB error; tone energy in Tonal 57.5 dB vs Transient -52.2 dB
+  ok   the outputs sum back to the input
+  ok   the tone goes to Tonal
+  ok   clicks go to Transient
+Spectral Smear
+    after the input stops: frozen -15.3 dB, not frozen -172.8 dB
+  ok   freeze holds the sound
+  ok   sparse keeps a few loud bins
+Spectral Features
+    peak of 440 Hz = note 68.92; flatness tone 0.00 / noise 0.85; loudness 0.40 / 0.87; centroid 300 Hz 63.5 / 3 kHz 102.9
+  ok   peak pitch
+  ok   flatness tells noise from tone
+  ok   loudness follows the level
+  ok   centroid follows brightness
+All FFT modules, all FFT sizes
+  checked 7 audio modules x 3 sizes
+
+ALL PASS

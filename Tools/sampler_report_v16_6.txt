@@ -1,0 +1,59 @@
+=== Sampler v16.6 ===
+
+[root key detection]
+   110.00 Hz saw -> root 45.00 (want 45.00)
+  [ok] pitch detected within 8 cents
+  [ok] Root + Fine set from the detection
+   220.00 Hz saw -> root 57.01 (want 57.00)
+  [ok] pitch detected within 8 cents
+  [ok] Root + Fine set from the detection
+   261.63 Hz saw -> root 60.01 (want 60.00)
+  [ok] pitch detected within 8 cents
+  [ok] Root + Fine set from the detection
+   466.16 Hz saw -> root 70.00 (want 70.00)
+  [ok] pitch detected within 8 cents
+  [ok] Root + Fine set from the detection
+  1046.50 Hz saw -> root 83.98 (want 84.00)
+  [ok] pitch detected within 8 cents
+  [ok] Root + Fine set from the detection
+
+[slices]
+  equal slices: key F1 (slice 6) plays 1.25..1.5 s of the loop, error -150.4 dB
+  [ok] equal slice plays its part of the sample, at original pitch
+  after the slice: rms 0.00e+00
+  [ok] the slice stops at its end (no bleed into the next slice)
+  [ok] keys below Slice Key are silent
+  onset slices: 8 slices, 8 of 8 hits matched within 4 ms (analysis ready)
+  [ok] onset slicing finds every hit and nothing else (sample-accurate)
+  1/8 grid: 8 slices, first 0, second 12000 (samples)
+  [ok] 1/8-note grid from the detected tempo (120 BPM: 8 slices of 0.25 s)
+
+[Fragments]
+  note +12: 441.0 Hz, level 0.233
+  [ok] grains play the pitch of the key (time independent)
+  [ok] finite output
+
+[Cycles]
+  key E5: 659.26 Hz (want 659.26), largest step 0.0776 (smooth limit 0.0967)
+  [ok] single cycle plays at the key's pitch
+  [ok] seamless cycle loop (no clicks)
+
+[Character]
+  SP 12-bit: 100% of samples on the 12-bit grid, 46% held (26 kHz clock)
+  [ok] 12-bit levels, sample-and-hold at the hardware rate
+  Tape: 220.25 Hz (wow / flutter around 220)
+  [ok] tape keeps the pitch (with wow and flutter)
+
+[Loop release]
+  1.6 s after the start: keep looping 0.148, play to end 0.00000
+  [ok] Play to end leaves the loop on release and stops at the sample end
+
+[Bell filter]
+  +12 dB bell at 1 kHz on a 1 kHz tone: +12.00 dB
+  [ok] bell filter gain
+
+[Classic path]
+  note at the root plays the file: max error 3.73e-09
+  [ok] Sample engine at defaults = the file (unchanged behaviour)
+
+ALL PASS

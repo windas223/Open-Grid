@@ -1,0 +1,71 @@
+=== SGStretch test ===
+
+[1] frameless filterbank: perfect reconstruction
+  87 bands, FFT 524288, 24.3 MB, analysis 1190 ms for 6 s stereo
+  1744 partial tracks (77.6 % of the energy), 39 oscillator slots; partials + residual vs source: -158.6 dB
+  ok   sines + residual filterbank is a perfect-reconstruction decomposition (< -110 dB)
+  oscillator-bank synthesis at 1:1 vs source: -46.9 dB
+  ok   resynthesis at 1:1 is accurate (< -45 dB, interpolation limited)
+  1:1 playback max difference: 0
+  ok   1:1 playback is bit-exact (transparent)
+
+[2] stretch and pitch: pure tones stay pure
+  1 kHz at speed 0.50: 1000.000 Hz, residual -75.3 dB
+  ok   speed 0.50 keeps the pitch (1000.000 Hz) and stays clean (-75 dB)
+  1 kHz at speed 0.25: 1000.000 Hz, residual -64.7 dB
+  ok   speed 0.25 keeps the pitch (1000.000 Hz) and stays clean (-65 dB)
+  1 kHz at speed 1.70: 1000.000 Hz, residual -81.7 dB
+  ok   speed 1.70 keeps the pitch (1000.000 Hz) and stays clean (-82 dB)
+  pitch +7.0 st: 1498.307 Hz (want 1498.307), residual -82.1 dB
+  ok   pitch +7.0 st exact and clean
+  pitch -12.0 st: 500.000 Hz (want 500.000), residual -81.7 dB
+  ok   pitch -12.0 st exact and clean
+  pitch +3.3 st: 1209.994 Hz (want 1209.994), residual -77.2 dB
+  ok   pitch +3.3 st exact and clean
+  30-harmonic tone at half speed: energy off the harmonics -62.6 dB
+  ok   harmonic tone: phase-locked synthesis keeps the partials (< -50 dB off-harmonic)
+
+[3] BPM detector (sample-accurate)
+  128 BPM loop, 4 bars                         -> 128.0000 BPM (err 0.00000), first beat 0.00 (want 0.00), conf 0.22, loop-snapped
+  ok   128 BPM loop, 4 bars: tempo and first beat
+  174 BPM loop, 8 bars                         -> 174.0001 BPM (err 0.00006), first beat 0.00 (want 0.00), conf 0.32, loop-snapped
+  ok   174 BPM loop, 8 bars: tempo and first beat
+  93.7 BPM, not a loop, starts after 137 ms    -> 93.6999 BPM (err -0.00013), first beat 6576.06 (want 6576.00), conf 0.20
+  ok   93.7 BPM, not a loop, starts after 137 ms: tempo and first beat
+  140.5 BPM loop at 44.1 kHz                   -> 140.4999 BPM (err -0.00007), first beat 0.00 (want 0.00), conf 0.21, loop-snapped
+  ok   140.5 BPM loop at 44.1 kHz: tempo and first beat
+  121.37 BPM, offset 61 ms, 44.1 kHz           -> 121.3700 BPM (err 0.00000), first beat 2690.13 (want 2690.10), conf 0.20
+  ok   121.37 BPM, offset 61 ms, 44.1 kHz: tempo and first beat
+  85 BPM loop, 2 bars (hip hop)                -> 84.9999 BPM (err -0.00006), first beat 0.00 (want 0.00), conf 0.22, loop-snapped
+  ok   85 BPM loop, 2 bars (hip hop): tempo and first beat
+  124 BPM loop, 4 bars                         -> 124.0000 BPM (err -0.00003), first beat 0.00 (want 0.00), conf 0.22, loop-snapped
+  ok   124 BPM loop, 4 bars: tempo and first beat
+  108.3 BPM, offset 211 ms                     -> 108.3000 BPM (err -0.00000), first beat 10128.19 (want 10128.00), conf 0.14
+  ok   108.3 BPM, offset 211 ms: tempo and first beat
+  160 BPM loop at 44.1 kHz                     -> 160.0000 BPM (err 0.00000), first beat 0.00 (want 0.00), conf 0.29, loop-snapped
+  ok   160 BPM loop at 44.1 kHz: tempo and first beat
+  house loop, 126 BPM, four on the floor       -> 126.0001 BPM, first beat 0.00, loop-snapped
+  ok   house loop, 126 BPM, four on the floor: tempo and first beat
+  chord stabs, 92 BPM, no drums                -> 91.9999 BPM, first beat 0.00, loop-snapped
+  ok   chord stabs, 92 BPM, no drums: tempo and first beat
+
+[4] transients: attacks stay sharp, no pre-echo
+  16 onsets found (32 sixteenth-note events with hats on eighths -> 16 + accents)
+  speed 0.50: pre-echo -19.7 dB -> -26.7 dB with transients, attack rise 14.8 dB -> 141.4 dB per ms, beat position error 244.5 -> 7.3 samples
+  ok   transient handling: less pre-echo, sharper attacks
+  ok   beats land on time (< 1 ms) with the elastic time map
+  speed 0.33: pre-echo -11.0 dB -> -25.4 dB with transients, attack rise 13.8 dB -> 141.7 dB per ms, beat position error 363.2 -> 5.8 samples
+  ok   transient handling: less pre-echo, sharper attacks
+  ok   beats land on time (< 1 ms) with the elastic time map
+
+[5] gapless: loop wraps and continuous speed changes
+  stretched loop with odd loop points: worst 3rd difference 0.0008 (tone itself 0.0008)
+  ok   loop wraps are seamless (no click)
+  speed swept 0.3x -> 2x with loop wraps: worst 3rd difference 0.0009
+  ok   speed changes per block are gapless
+
+[6] CPU per voice
+  stereo music, speed 0.8, +3 st, formants kept: 5.12 % of one core per voice (110 of 87 bands audible on average)
+  ok   under 8 % of a core per voice
+
+ALL PASSED (0 failures)

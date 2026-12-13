@@ -1,0 +1,3 @@
+#include "SGMutatorGpu.h"
+#include <iostream>
+int main(){using namespace sg::mutator;NeuralCommittee n(42),restored(11);NeuralRanker::Features a{},b{};b[0]=1;for(int i=0;i<32;++i){n.observe(a,.1f);n.observe(b,.9f);}n.train(10);if(!restored.loadCheckpoint(n.checkpoint())||restored.predict(a)!=n.predict(a)||restored.predict(b)!=n.predict(b)||restored.loadCheckpoint("OGW5 nan"))return 1;GpuRanker gpu;auto r=gpu.rank(n,{a,b},1,3,[]{return false;});if(r.size()!=2||std::abs(r[0]-n.acquisition(a,1))>.001f||std::abs(r[1]-n.acquisition(b,1))>.001f)return 2;std::cout<<gpu.status<<" GPU rows "<<gpu.gpuRows<<" CPU rows "<<gpu.cpuRows<<"\n";return 0;}

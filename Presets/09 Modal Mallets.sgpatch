@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<SpectraGridPatch version="1" name="Modal Mallets">
+  <Settings voices="8" mode="0" glide="0.0" bend="2.0" mpe="0" mpeBend="48.0"
+            block="32" threads="-1" mt="1" guard="1"/>
+  <Node id="1" type="modal" x="0.0" y="0.0" global="0">
+    <P n="Tune" v="0.0"/>
+    <P n="Fine" v="0.0"/>
+    <P n="Level" v="1.0"/>
+    <P n="Material" v="6.0"/>
+    <P n="Modes" v="32.0"/>
+    <P n="Decay" v="1.799999952316284"/>
+    <P n="Damping" v="0.4000000059604645"/>
+    <P n="Brightness" v="0.2000000029802322"/>
+    <P n="Inharmonic" v="0.0"/>
+    <P n="Position" v="0.300000011920929"/>
+    <P n="Exciter" v="1.0"/>
+    <P n="Hardness" v="0.75"/>
+    <P n="Exciter Lvl" v="1.0"/>
+    <P n="Stereo" v="0.4000000059604645"/>
+    <P n="Variation" v="0.2000000029802322"/>
+  </Node>
+  <Node id="2" type="delay" x="236.0" y="48.0" global="1">
+    <P n="Time" v="375.0"/>
+    <P n="Sync" v="1.0"/>
+    <P n="Sync Time" v="10.0"/>
+    <P n="Feedback" v="0.449999988079071"/>
+    <P n="Mode" v="1.0"/>
+    <P n="Damping" v="112.0"/>
+    <P n="Low Cut" v="30.0"/>
+    <P n="Mod Rate" v="0.4000000059604645"/>
+    <P n="Mod Depth" v="0.6000000238418579"/>
+    <P n="Mix" v="0.1800000071525574"/>
+    <P n="Width" v="1.0"/>
+    <P n="R Offset" v="0.0"/>
+    <P n="FM Amt" v="0.0"/>
+    <P n="FM Mode" v="0.0"/>
+  </Node>
+  <Node id="3" type="reverb" x="472.0" y="84.0" global="1">
+    <P n="Predelay" v="15.0"/>
+    <P n="Size" v="1.0"/>
+    <P n="Decay" v="2.5"/>
+    <P n="Damping" v="0.449999988079071"/>
+    <P n="Unused" v="0.0"/>
+    <P n="Mix" v="0.2800000011920929"/>
+    <P n="Width" v="1.0"/>
+    <P n="Modulation" v="0.300000011920929"/>
+    <P n="Low Cut" v="80.0"/>
+  </Node>
+  <Node id="4" type="audio_out" x="708.0" y="120.0" global="1">
+    <P n="Gain" v="0.0"/>
+  </Node>
+  <Cable s="1" sp="0" d="2" dp="0"/>
+  <Cable s="2" sp="0" d="3" dp="0"/>
+  <Cable s="3" sp="0" d="4" dp="0"/>
+  <SGPanel w="944" h="484" bg="ff15181e" title="Modal Mallets" next="21">
+    <W id="1" t="6" x="16" y="64" w="216" h="128" label="Modal" col="ffff6b6b"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="2" t="0" x="24" y="92" w="50" h="92" label="Decay" col="ffff6b6b"
+       sv="1" b0k="2" b0m="0" b0n="1" b0p="5" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="3" t="0" x="74" y="92" w="50" h="92" label="Position" col="ffff6b6b"
+       sv="1" b0k="2" b0m="0" b0n="1" b0p="9" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="4" t="0" x="124" y="92" w="50" h="92" label="Brightness"
+       col="ffff6b6b" sv="1" b0k="2" b0m="0" b0n="1" b0p="7" b1k="0"
+       b1m="0" b1n="-1" b1p="0"/>
+    <W id="5" t="0" x="174" y="92" w="50" h="92" label="Damping" col="ffff6b6b"
+       sv="1" b0k="2" b0m="0" b0n="1" b0p="6" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="6" t="6" x="248" y="64" w="216" h="128" label="Delay" col="ff9c88ff"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="7" t="0" x="256" y="92" w="50" h="92" label="Time" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="2" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="8" t="0" x="306" y="92" w="50" h="92" label="Feedback" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="2" b0p="3" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="9" t="0" x="356" y="92" w="50" h="92" label="Damping" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="2" b0p="5" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="10" t="0" x="406" y="92" w="50" h="92" label="Low Cut" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="2" b0p="6" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="11" t="6" x="480" y="64" w="216" h="128" label="Reverb" col="ff9c88ff"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="12" t="0" x="488" y="92" w="50" h="92" label="Decay" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="3" b0p="2" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="13" t="0" x="538" y="92" w="50" h="92" label="Predelay" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="3" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="14" t="0" x="588" y="92" w="50" h="92" label="Size" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="3" b0p="1" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="15" t="0" x="638" y="92" w="50" h="92" label="Damping" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="3" b0p="3" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="16" t="4" x="16" y="208" w="220" h="160" label="Perform"
+       col="ff9c88ff" sv="1" b0k="1" b0m="0" b0n="-1" b0p="0" b1k="1"
+       b1m="1" b1n="-1" b1p="0"/>
+    <W id="17" t="7" x="252" y="208" w="644" h="160" label="OUTPUT"
+       col="ff4fd1c5" sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0"
+       b1m="0" b1n="-1" b1p="0"/>
+    <W id="18" t="9" x="910" y="208" w="18" h="160" label="" col="ff4fd1c5"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="19" t="5" x="16" y="14" w="520" h="36" label="MODAL MALLETS"
+       col="ffd8dde4" sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0"
+       b1m="0" b1n="-1" b1p="0"/>
+    <W id="20" t="8" x="16" y="384" w="912" h="84" label="" col="ff4fd1c5"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+  </SGPanel>
+</SpectraGridPatch>

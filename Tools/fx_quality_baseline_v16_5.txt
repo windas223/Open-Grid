@@ -1,0 +1,35 @@
+=== FX quality (baseline, no targets) ===
+
+[Reverb] impulse response, Decay 2.5 s, Mix 100%, Predelay 0
+  T60: 250 Hz 2.52 s | 1 kHz 2.38 s | 4 kHz 1.39 s   (set 2.5 s)
+  echo density reaches 0.9 (diffuse) after: 85 ms
+  tail colouration (spectral roughness, 5.6 dB = ideal noise): 8.92 dB
+  L/R correlation of the tail: -0.041
+  CPU: 0.34% of one core (stereo, 48 kHz)
+  [ok] mid-band T60 within 0.35 s of the setting
+  [--] diffuse (echo density 0.9) within 80 ms (Hall; v16.5: 85 ms)
+  [--] no metallic ringing in the tail (roughness < 6.6 dB)
+  [ok] wide, decorrelated stereo tail
+
+[Vocoder] saw chord carrier, synthetic speech modulator (vowels + 's')
+  spectral envelope match (1/3-octave levels vs carrier x voice envelope, voiced frames): 0.500
+  sibilance: 's' high band vs vowels in the output: +16.4 dB
+  output level -16.8 dBFS rms (modulator -27.2 dBFS)
+  CPU: 0.68% of one core
+  [--] the output follows the voice's spectral envelope (corr > 0.75; v16.5 vocoder: 0.50)
+  [ok] 's' sounds come through (sibilance > +3 dB)
+
+[Freq Shifter] +100 Hz shift, unwanted sideband rejection
+      40 Hz -> wanted    140 Hz  -54.3 dB, image     60 Hz   -6.1 dB  => rejection -48.2 dB
+     100 Hz -> wanted    200 Hz  -44.9 dB, image      0 Hz  -88.9 dB  => rejection  44.0 dB
+     300 Hz -> wanted    400 Hz  -33.0 dB, image    200 Hz   -6.0 dB  => rejection -26.9 dB
+    1000 Hz -> wanted   1100 Hz  -23.9 dB, image    900 Hz   -6.1 dB  => rejection -17.9 dB
+    5000 Hz -> wanted   5100 Hz  -10.4 dB, image   4900 Hz   -8.0 dB  => rejection  -2.4 dB
+   12000 Hz -> wanted  12100 Hz   -6.0 dB, image  11900 Hz -144.0 dB  => rejection 138.0 dB
+   18000 Hz -> wanted  18100 Hz   -9.0 dB, image  17900 Hz   -9.0 dB  => rejection  -0.0 dB
+  worst unwanted sideband: 48.2 dB
+  [--] unwanted sideband below -80 dB from 40 Hz to 18 kHz
+  aliasing: 22.5 kHz shifted up 3 kHz folds back to 22.5 kHz at -20.0 dBFS (input -6 dBFS)
+  [--] no fold-back aliasing above Nyquist (< -50 dBFS)
+
+ALL PASS

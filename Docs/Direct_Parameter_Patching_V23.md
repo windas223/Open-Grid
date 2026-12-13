@@ -1,0 +1,2 @@
+# Direct Parameter Patching V23
+Drag an output cable onto a visible module knob. Eligible unlocked knobs highlight during the drag. The existing linked input is used; duplicate drops do not create undo entries. Existing port routing, graph routing, Mod Matrix and patch format remain unchanged. Generic auto-mod inputs retain their existing block-rate behavior; native audio-rate inputs retain their existing behavior. Existing input amount controls remain the depth editor. No new DSP engine or toolbar controls. Full JUCE build and interactive testing pending.

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Spectra Grid - finds your JUCE folder automatically (imported by every project in this folder).
+  Order: 1. environment variable JUCE_DIR
+         2. the global JUCE path you set in the Projucer (File > Global Paths)
+         3. ..\..\..\juce\JUCE next to the project (the original layout)
+         4. common install folders (C:\JUCE, D:\JUCE, %USERPROFILE%\JUCE, Documents, source\repos, Desktop, Downloads)
+  To force a folder, set SGJuceDir below or the JUCE_DIR environment variable.
+-->
+<Project>
+  <PropertyGroup>
+    <SGJuceDir Condition="'$(SGJuceDir)' == '' and '$(JUCE_DIR)' != '' and Exists('$(JUCE_DIR)\modules\juce_core\juce_core.h')">$(JUCE_DIR)</SGJuceDir>
+  </PropertyGroup>
+
+  <!-- the Projucer's global paths -->
+  <PropertyGroup Condition="'$(SGJuceDir)' == ''">
+    <_SGProjucerSettings>$(APPDATA)\Projucer\Projucer.settings</_SGProjucerSettings>
+    <_SGProjucerJuce Condition="Exists('$(_SGProjucerSettings)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_SGProjucerSettings)')), '(?&lt;=\bjucePath=")[^"]+'))</_SGProjucerJuce>
+    <_SGProjucerModules Condition="Exists('$(_SGProjucerSettings)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_SGProjucerSettings)')), '(?&lt;=\bdefaultJuceModulePath=")[^"]+'))</_SGProjucerModules>
+    <SGJuceDir Condition="'$(_SGProjucerJuce)' != '' and Exists('$(_SGProjucerJuce)\modules\juce_core\juce_core.h')">$(_SGProjucerJuce)</SGJuceDir>
+    <SGJuceDir Condition="'$(SGJuceDir)' == '' and '$(_SGProjucerModules)' != '' and Exists('$(_SGProjucerModules)\juce_core\juce_core.h')">$([System.IO.Path]::GetDirectoryName('$(_SGProjucerModules)'))</SGJuceDir>
+  </PropertyGroup>
+
+  <!-- original layout and common folders -->
+  <PropertyGroup Condition="'$(SGJuceDir)' == ''">
+    <_SGLayout>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\..\..\..\juce\JUCE'))</_SGLayout>
+    <SGJuceDir Condition="Exists('$(_SGLayout)\modules\juce_core\juce_core.h')">$(_SGLayout)</SGJuceDir>
+    <SGJuceDir Condition="'$(SGJuceDir)' == '' and Exists('C:\JUCE\modules\juce_core\juce_core.h')">C:\JUCE</SGJuceDir>
+    <SGJuceDir Condition="'$(SGJuceDir)' == '' and Exists('C:\juce\JUCE\modules\juce_core\juce_core.h')">C:\juce\JUCE</SGJuceDir>
+    <SGJuceDir Condition="'$(SGJuceDir)' == '' and Exists('D:\JUCE\modules\juce_core\juce_core.h')">D:\JUCE</SGJuceDir>
+    <SGJuceDir Condition="'$(SGJuceDir)' == '' and Exists('D:\juce\JUCE\modules\juce_core\juce_core.h')">D:\juce\JUCE</SGJuceDir>
+    <SGJuceDir Condition="'$(SGJuceDir)' == '' and Exists('$(USERPROFILE)\JUCE\modules\juce_core\juce_core.h')">$(USERPROFILE)\JUCE</SGJuceDir>
+    <SGJuceDir Condition="'$(SGJuceDir)' == '' and Exists('$(USERPROFILE)\juce\JUCE\modules\juce_core\juce_core.h')">$(USERPROFILE)\juce\JUCE</SGJuceDir>
+    <SGJuceDir Condition="'$(SGJuceDir)' == '' and Exists('$(USERPROFILE)\Documents\JUCE\modules\juce_core\juce_core.h')">$(USERPROFILE)\Documents\JUCE</SGJuceDir>
+    <SGJuceDir Condition="'$(SGJuceDir)' == '' and Exists('$(USERPROFILE)\source\repos\JUCE\modules\juce_core\juce_core.h')">$(USERPROFILE)\source\repos\JUCE</SGJuceDir>
+    <SGJuceDir Condition="'$(SGJuceDir)' == '' and Exists('$(USERPROFILE)\Desktop\JUCE\modules\juce_core\juce_core.h')">$(USERPROFILE)\Desktop\JUCE</SGJuceDir>
+    <SGJuceDir Condition="'$(SGJuceDir)' == '' and Exists('$(USERPROFILE)\Downloads\JUCE\modules\juce_core\juce_core.h')">$(USERPROFILE)\Downloads\JUCE</SGJuceDir>
+  </PropertyGroup>
+
+  <Target Name="SGCheckJuce" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(SGJuceDir)' == ''"
+           Text="Open Grid: JUCE was not found. Set your JUCE folder in the Projucer (File &gt; Global Paths), or set the environment variable JUCE_DIR to it (e.g. C:\JUCE), then restart Visual Studio." />
+    <Message Importance="high" Text="Open Grid: project in $(MSBuildProjectDirectory)" />
+    <Message Importance="high" Text="Open Grid: output to $(OutDir)" />
+    <Message Importance="high" Text="Open Grid: using JUCE at $(SGJuceDir)" />
+  </Target>
+  <!-- After every build, copy the finished plugin files to <project folder>\Output\<Debug|Release>\
+       so you don't have to dig through Builds\VisualStudio2026\x64\... -->
+  <PropertyGroup>
+    <SGOutputDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\Output\$(Configuration)'))\</SGOutputDir>
+  </PropertyGroup>
+
+  <Target Name="SGCopyStandalone" AfterTargets="Build" Condition="'$(MSBuildProjectName)' == 'Spectra_grid_StandalonePlugin'">
+    <Copy SourceFiles="$(OutDir)Spectra_grid.exe" DestinationFolder="$(SGOutputDir)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Open Grid: STANDALONE READY -&gt; $(SGOutputDir)Spectra_grid.exe" />
+  </Target>
+
+  <Target Name="SGCopyVst3" AfterTargets="Build" Condition="'$(MSBuildProjectName)' == 'Spectra_grid_VST3'">
+    <ItemGroup>
+      <_SGVst3Files Include="$(OutDir)Spectra_grid.vst3\**\*" />
+    </ItemGroup>
+    <RemoveDir Directories="$(SGOutputDir)Spectra_grid.vst3" />
+    <Copy SourceFiles="@(_SGVst3Files)" DestinationFiles="@(_SGVst3Files->'$(SGOutputDir)Spectra_grid.vst3\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Message Importance="high" Text="Open Grid: VST3 READY -&gt; $(SGOutputDir)Spectra_grid.vst3  (copy this folder to C:\Program Files\Common Files\VST3)" />
+  </Target>
+</Project>

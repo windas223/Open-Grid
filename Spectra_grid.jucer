@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<JUCERPROJECT id="uKSdPY" name="Spectra_grid" projectType="audioplug" useAppConfig="0"
+              addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" companyName="Open Grid"
+              version="20.0.0" pluginName="Open Grid" pluginDesc="Modular grid synth / effect builder"
+              pluginManufacturer="Open Grid" pluginManufacturerCode="SpGr" pluginCode="SpGd"
+              pluginFormats="buildVST3,buildStandalone" pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn,pluginProducesMidiOut"
+              pluginVST3Category="Instrument|Synth" cppLanguageStandard="20" defines="JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1&#10;SG_TEMPO_RANK_PUBLIC=1">
+  <MAINGROUP id="mdXBUV" name="Spectra_grid">
+    <GROUP id="{3D7838F0-500E-49A3-9BEA-5E588B22F307}" name="Core">
+      <FILE id="mwn2jF" name="SGCore.h" compile="0" resource="0" file="Source/Core/SGCore.h"/>
+      <FILE id="7f5qcJ" name="SGCurve.h" compile="0" resource="0" file="Source/Core/SGCurve.h"/>
+      <FILE id="21Oi3G" name="SGEngine.cpp" compile="1" resource="0" file="Source/Core/SGEngine.cpp"/>
+      <FILE id="xDmNov" name="SGEngine.h" compile="0" resource="0" file="Source/Core/SGEngine.h"/>
+      <FILE id="Ieg4ab" name="SGGranular.h" compile="0" resource="0" file="Source/Core/SGGranular.h"/>
+      <FILE id="9x0LHs" name="SGModulesBasic.cpp" compile="1" resource="0"
+            file="Source/Core/SGModulesBasic.cpp"/>
+      <FILE id="y14Wou" name="SGModulesExt.cpp" compile="1" resource="0"
+            file="Source/Core/SGModulesExt.cpp"/>
+      <FILE id="WhwLV8" name="SGModulesFX.cpp" compile="1" resource="0" file="Source/Core/SGModulesFX.cpp"/>
+      <FILE id="VLx3V3" name="SGModulesFilter.cpp" compile="1" resource="0"
+            file="Source/Core/SGModulesFilter.cpp"/>
+      <FILE id="nclzsx" name="SGModulesGranular.cpp" compile="1" resource="0"
+            file="Source/Core/SGModulesGranular.cpp"/>
+      <FILE id="HuhVHP" name="SGModulesMod.cpp" compile="1" resource="0"
+            file="Source/Core/SGModulesMod.cpp"/>
+      <FILE id="ZV8jAC" name="SGModulesOsc.cpp" compile="1" resource="0"
+            file="Source/Core/SGModulesOsc.cpp"/>
+      <FILE id="V16co01" name="SGModulesV16.cpp" compile="1" resource="0" file="Source/Core/SGModulesV16.cpp"/>
+      <FILE id="SgM17c" name="SGModulesV17.cpp" compile="1" resource="0" file="Source/Core/SGModulesV17.cpp"/>
+      <FILE id="SgM18c" name="SGModulesV18.cpp" compile="1" resource="0" file="Source/Core/SGModulesV18.cpp"/>
+      <FILE id="SgM19c" name="SGModulesV19.cpp" compile="1" resource="0" file="Source/Core/SGModulesV19.cpp"/>
+      <FILE id="SgM22c" name="SGModulesV22.cpp" compile="1" resource="0" file="Source/Core/SGModulesV22.cpp"/>
+      <FILE id="SgM23c" name="SGModulesV23.cpp" compile="1" resource="0" file="Source/Core/SGModulesV23.cpp"/>
+      <FILE id="SgM24c" name="SGModulesV24.cpp" compile="1" resource="0" file="Source/Core/SGModulesV24.cpp"/>
+      <FILE id="SgM27c" name="SGModulesV27.cpp" compile="0" resource="0" file="Source/Core/SGModulesV27.cpp"/>
+      <FILE id="SgOscT" name="SGOscTools.h" compile="0" resource="0" file="Source/Core/SGOscTools.h"/>
+      <FILE id="SgTunc" name="SGTuning.cpp" compile="1" resource="0" file="Source/Core/SGTuning.cpp"/>
+      <FILE id="SgTunh" name="SGTuning.h" compile="0" resource="0" file="Source/Core/SGTuning.h"/>
+      <FILE id="V16co02" name="SGModulesV16.h" compile="0" resource="0" file="Source/Core/SGModulesV16.h"/>
+      <FILE id="V163bl1" name="SGBandLimited.h" compile="0" resource="0" file="Source/Core/SGBandLimited.h"/>
+      <FILE id="V165st1" name="SGStretch.cpp" compile="1" resource="0" file="Source/Core/SGStretch.cpp"/>
+      <FILE id="V165st2" name="SGStretch.h" compile="0" resource="0" file="Source/Core/SGStretch.h"/>
+      <FILE id="V2914a" name="SGSpectralSync.h" compile="0" resource="0" file="Source/Core/SGSpectralSync.h"/>
+      <FILE id="V2914b" name="SGLutADAA.h" compile="0" resource="0" file="Source/Core/SGLutADAA.h"/>
+      <FILE id="V2915a" name="SGPluckMatch.h" compile="0" resource="0" file="Source/Core/SGPluckMatch.h"/>
+      <FILE id="V2916a" name="SGPartialDetune.h" compile="0" resource="0" file="Source/Core/SGPartialDetune.h"/>
+      <FILE id="V2917a" name="SGMorphEngine.h" compile="0" resource="0" file="Source/Core/SGMorphEngine.h"/>
+      <FILE id="V2917b" name="SGMorphEngineImpl.h" compile="0" resource="0" file="Source/Core/SGMorphEngineImpl.h"/>
+      <FILE id="V2918a" name="SGPartialField.h" compile="0" resource="0" file="Source/Core/SGPartialField.h"/>
+      <FILE id="V2921a" name="SGGroove.h" compile="0" resource="0" file="Source/Core/SGGroove.h"/>
+      <FILE id="V298bn1" name="SGBeatNet.h" compile="0" resource="0" file="Source/Core/SGBeatNet.h"/>
+      <FILE id="V298bn2" name="SGBeatNetWeights.inc" compile="0" resource="0" file="Source/Core/SGBeatNetWeights.inc"/>
+      <FILE id="V166fg1" name="SGFaultGuard.cpp" compile="1" resource="0" file="Source/Core/SGFaultGuard.cpp"/>
+      <FILE id="V166fg2" name="SGFaultGuard.h" compile="0" resource="0" file="Source/Core/SGFaultGuard.h"/>
+      <FILE id="V167un1" name="SGUnison.cpp" compile="1" resource="0" file="Source/Core/SGUnison.cpp"/>
+      <FILE id="V167co1" name="SGModulesCore6.cpp" compile="1" resource="0" file="Source/Core/SGModulesCore6.cpp"/>
+      <FILE id="V169c02" name="SGModulesFFT.cpp" compile="1" resource="0" file="Source/Core/SGModulesFFT.cpp"/>
+      <FILE id="V169c03" name="SGResynthX.cpp" compile="1" resource="0" file="Source/Core/SGResynthX.cpp"/>
+      <FILE id="V169c04" name="SGResynthX.h" compile="0" resource="0" file="Source/Core/SGResynthX.h"/>
+      <FILE id="o8AIiM" name="SGModulesSeq.cpp" compile="1" resource="0"
+            file="Source/Core/SGModulesSeq.cpp"/>
+      <FILE id="cpRLTu" name="SGModulesV4.cpp" compile="1" resource="0" file="Source/Core/SGModulesV4.cpp"/>
+      <FILE id="v8MoD1" name="SGModulesV8.cpp" compile="1" resource="0" file="Source/Core/SGModulesV8.cpp"/>
+      <FILE id="CppN10a" name="SGCppNode.cpp" compile="1" resource="0" file="Source/Core/SGCppNode.cpp"/>
+      <FILE id="Reso11a" name="SGResonator.cpp" compile="1" resource="0" file="Source/Core/SGResonator.cpp"/>
+      <FILE id="Reso11b" name="SGResonator.h" compile="0" resource="0" file="Source/Core/SGResonator.h"/>
+      <FILE id="Asst13a" name="SGCodeAssist.cpp" compile="1" resource="0" file="Source/Core/SGCodeAssist.cpp"/>
+      <FILE id="Asst13b" name="SGCodeAssist.h" compile="0" resource="0" file="Source/Core/SGCodeAssist.h"/>
+      <FILE id="CppN10b" name="SGCppNode.h" compile="0" resource="0" file="Source/Core/SGCppNode.h"/>
+      <FILE id="CppA10c" name="SGCppAbi.h" compile="0" resource="0" file="Source/Core/SGCppAbi.h"/>
+      <FILE id="V169c01" name="SGDraw.h" compile="0" resource="0" file="Source/Core/SGDraw.h"/>
+      <FILE id="CppS10d" name="SGCppStatic.cpp" compile="1" resource="0" file="Source/Core/SGCppStatic.cpp"/>
+      <FILE id="kKjwqv" name="SGModulesV5.cpp" compile="1" resource="0" file="Source/Core/SGModulesV5.cpp"/>
+      <FILE id="zRwLLq" name="SGNodesV5.h" compile="0" resource="0" file="Source/Core/SGNodesV5.h"/>
+      <FILE id="zvUfUe" name="SGScript.cpp" compile="1" resource="0" file="Source/Core/SGScript.cpp"/>
+      <FILE id="SSZwld" name="SGScript.h" compile="0" resource="0" file="Source/Core/SGScript.h"/>
+      <FILE id="LjiLKt" name="SGSysMem.cpp" compile="1" resource="0" file="Source/Core/SGSysMem.cpp"/>
+      <FILE id="BGNrtO" name="SGSysMem.h" compile="0" resource="0" file="Source/Core/SGSysMem.h"/>
+      <FILE id="Sha256" name="SGSha256.h" compile="0" resource="0" file="Source/Core/SGSha256.h"/>
+      <FILE id="H1T8Hf" name="SGModulesSpectral.cpp" compile="1" resource="0"
+            file="Source/Core/SGModulesSpectral.cpp"/>
+      <FILE id="1NeKoC" name="SGNode.h" compile="0" resource="0" file="Source/Core/SGNode.h"/>
+      <FILE id="nYGSPg" name="SGNodesExt.h" compile="0" resource="0" file="Source/Core/SGNodesExt.h"/>
+      <FILE id="rNNgAD" name="SGSequencer.h" compile="0" resource="0" file="Source/Core/SGSequencer.h"/>
+      <FILE id="n5kAkX" name="SGSpectral.h" compile="0" resource="0" file="Source/Core/SGSpectral.h"/>
+      <FILE id="5xTQfU" name="SGSpectralNodes.h" compile="0" resource="0"
+            file="Source/Core/SGSpectralNodes.h"/>
+    </GROUP>
+    <GROUP id="{5676EBFF-C4B3-4D7F-B28D-9E406F270FF9}" name="Plugin">
+      <FILE id="5OzQR0" name="HostedPlugin.cpp" compile="1" resource="0"
+            file="Source/Plugin/HostedPlugin.cpp"/>
+      <FILE id="Clap01a" name="ClapHost.cpp" compile="0" resource="0" file="Source/Plugin/ClapHost.cpp"/>
+      <FILE id="Clap01b" name="ClapHost.h" compile="0" resource="0" file="Source/Plugin/ClapHost.h"/>
+      <FILE id="Clap01c" name="ClapAbi.h" compile="0" resource="0" file="Source/Plugin/ClapAbi.h"/>
+      <FILE id="V167jd1" name="JuceDspModules.cpp" compile="1" resource="0" file="Source/Plugin/JuceDspModules.cpp"/>
+      <FILE id="SgFmCp" name="FileModules.cpp" compile="1" resource="0" file="Source/Plugin/FileModules.cpp"/>
+      <FILE id="SgFmHh" name="FileModules.h" compile="0" resource="0" file="Source/Plugin/FileModules.h"/>
+      <FILE id="V167jd2" name="JuceDspModules.h" compile="0" resource="0" file="Source/Plugin/JuceDspModules.h"/>
+      <FILE id="RxMgKU" name="HostedPlugin.h" compile="0" resource="0" file="Source/Plugin/HostedPlugin.h"/>
+      <FILE id="rM3rbG" name="PatchIO.cpp" compile="1" resource="0" file="Source/Plugin/PatchIO.cpp"/>
+      <FILE id="U3LRkc" name="PatchIO.h" compile="0" resource="0" file="Source/Plugin/PatchIO.h"/>
+      <FILE id="ie5lA0" name="PluginEditor.cpp" compile="1" resource="0"
+            file="Source/Plugin/PluginEditor.cpp"/>
+      <FILE id="hZaxe0" name="PluginEditor.h" compile="0" resource="0" file="Source/Plugin/PluginEditor.h"/>
+      <FILE id="SApp12a" name="StandaloneApp.cpp" compile="1" resource="0" file="Source/Plugin/StandaloneApp.cpp"/>
+      <FILE id="laaVkU" name="PluginProcessor.cpp" compile="1" resource="0"
+            file="Source/Plugin/PluginProcessor.cpp"/>
+      <FILE id="BZuvXA" name="PluginProcessor.h" compile="0" resource="0"
+            file="Source/Plugin/PluginProcessor.h"/>
+    </GROUP>
+    <GROUP id="{AEFF397B-B933-4361-AA33-F02F9B20D752}" name="UI">
+      <FILE id="lhG9eF" name="DebugPanel.cpp" compile="1" resource="0" file="Source/UI/DebugPanel.cpp"/>
+      <FILE id="OE3IYb" name="DebugPanel.h" compile="0" resource="0" file="Source/UI/DebugPanel.h"/>
+      <FILE id="qboZ5H" name="Exporter.cpp" compile="1" resource="0" file="Source/UI/Exporter.cpp"/>
+      <FILE id="iFs1NQ" name="Exporter.h" compile="0" resource="0" file="Source/UI/Exporter.h"/>
+      <FILE id="46tQJh" name="GridCanvas.cpp" compile="1" resource="0" file="Source/UI/GridCanvas.cpp"/>
+      <FILE id="0jSyHk" name="GridCanvas.h" compile="0" resource="0" file="Source/UI/GridCanvas.h"/>
+      <FILE id="ETChYR" name="Inspector.cpp" compile="1" resource="0" file="Source/UI/Inspector.cpp"/>
+      <FILE id="tOyTv8" name="Inspector.h" compile="0" resource="0" file="Source/UI/Inspector.h"/>
+      <FILE id="dzXeuw" name="ModuleBrowser.h" compile="0" resource="0" file="Source/UI/ModuleBrowser.h"/>
+      <FILE id="V166cl1" name="CodeLibrary.h" compile="0" resource="0" file="Source/UI/CodeLibrary.h"/>
+      <FILE id="ou6WO2" name="ModuleEditors.cpp" compile="1" resource="0"
+            file="Source/UI/ModuleEditors.cpp"/>
+      <FILE id="JP73vt" name="ModuleEditors.h" compile="0" resource="0" file="Source/UI/ModuleEditors.h"/>
+      <FILE id="mG7rPh" name="ModuleGraphs.cpp" compile="1" resource="0"
+            file="Source/UI/ModuleGraphs.cpp"/>
+      <FILE id="mG7rPi" name="ModuleGraphs.h" compile="0" resource="0" file="Source/UI/ModuleGraphs.h"/>
+      <FILE id="c3fTZu" name="PanelDesigner.cpp" compile="1" resource="0"
+            file="Source/UI/PanelDesigner.cpp"/>
+      <FILE id="Q3zYsS" name="PanelDesigner.h" compile="0" resource="0" file="Source/UI/PanelDesigner.h"/>
+      <FILE id="8fZNxS" name="PartialEditor.cpp" compile="1" resource="0"
+            file="Source/UI/PartialEditor.cpp"/>
+      <FILE id="yhwpoD" name="PartialEditor.h" compile="0" resource="0" file="Source/UI/PartialEditor.h"/>
+      <FILE id="0EZxhL" name="QuickAdd.h" compile="0" resource="0" file="Source/UI/QuickAdd.h"/>
+      <FILE id="NtvC9a" name="NativeCode.cpp" compile="1" resource="0"
+            file="Source/UI/NativeCode.cpp"/>
+      <FILE id="ResE11a" name="ResonatorEditor.cpp" compile="1" resource="0"
+            file="Source/UI/ResonatorEditor.cpp"/>
+      <FILE id="ResE11b" name="ResonatorEditor.h" compile="0" resource="0"
+            file="Source/UI/ResonatorEditor.h"/>
+      <FILE id="V14ui00" name="OscPreview.cpp" compile="1" resource="0" file="Source/UI/OscPreview.cpp"/>
+      <FILE id="V14ui01" name="OscPreview.h" compile="0" resource="0" file="Source/UI/OscPreview.h"/>
+      <FILE id="V14ui02" name="ParamPanel.cpp" compile="1" resource="0" file="Source/UI/ParamPanel.cpp"/>
+      <FILE id="V14ui03" name="ParamPanel.h" compile="0" resource="0" file="Source/UI/ParamPanel.h"/>
+      <FILE id="V14ui04" name="OscEditor.cpp" compile="1" resource="0" file="Source/UI/OscEditor.cpp"/>
+      <FILE id="V14ui05" name="OscEditor.h" compile="0" resource="0" file="Source/UI/OscEditor.h"/>
+      <FILE id="V16ui01" name="ModernFaces.cpp" compile="1" resource="0" file="Source/UI/ModernFaces.cpp"/>
+      <FILE id="V16ui02" name="ModernFaces.h" compile="0" resource="0" file="Source/UI/ModernFaces.h"/>
+      <FILE id="V16ui03" name="ModernEditor.cpp" compile="1" resource="0" file="Source/UI/ModernEditor.cpp"/>
+      <FILE id="V16ui04" name="ModernEditor.h" compile="0" resource="0" file="Source/UI/ModernEditor.h"/>
+      <FILE id="V164u01" name="MsegEditor.cpp" compile="1" resource="0" file="Source/UI/MsegEditor.cpp"/>
+      <FILE id="V164u02" name="MsegEditor.h" compile="0" resource="0" file="Source/UI/MsegEditor.h"/>
+      <FILE id="V164u03" name="KeybedSide.cpp" compile="1" resource="0" file="Source/UI/KeybedSide.cpp"/>
+      <FILE id="V164u04" name="KeybedSide.h" compile="0" resource="0" file="Source/UI/KeybedSide.h"/>
+      <FILE id="V14ui06" name="ResynthEditor.cpp" compile="1" resource="0" file="Source/UI/ResynthEditor.cpp"/>
+      <FILE id="V14ui07" name="ResynthEditor.h" compile="0" resource="0" file="Source/UI/ResynthEditor.h"/>
+      <FILE id="V169ui1" name="CodeView.cpp" compile="1" resource="0" file="Source/UI/CodeView.cpp"/>
+      <FILE id="V169ui2" name="CodeView.h" compile="0" resource="0" file="Source/UI/CodeView.h"/>
+      <FILE id="V169ui3" name="ResynthXEditor.cpp" compile="1" resource="0" file="Source/UI/ResynthXEditor.cpp"/>
+      <FILE id="V169ui4" name="ResynthXEditor.h" compile="0" resource="0" file="Source/UI/ResynthXEditor.h"/>
+      <FILE id="V2910lu" name="SpectralLutEditor.h" compile="0" resource="0" file="Source/UI/SpectralLutEditor.h"/>
+      <FILE id="V14ui08" name="PresetBrowser.cpp" compile="1" resource="0" file="Source/UI/PresetBrowser.cpp"/>
+      <FILE id="V14ui09" name="PresetBrowser.h" compile="0" resource="0" file="Source/UI/PresetBrowser.h"/>
+      <FILE id="NtvH9b" name="NativeCode.h" compile="0" resource="0"
+            file="Source/UI/NativeCode.h"/>
+      <FILE id="AEpIeB" name="CodeEditorPanel.cpp" compile="1" resource="0"
+            file="Source/UI/CodeEditorPanel.cpp"/>
+      <FILE id="PKQJDp" name="CodeEditorPanel.h" compile="0" resource="0"
+            file="Source/UI/CodeEditorPanel.h"/>
+      <FILE id="cNaAnL" name="BuildPanel.cpp" compile="1" resource="0" file="Source/UI/BuildPanel.cpp"/>
+      <FILE id="MbwIcP" name="BuildPanel.h" compile="0" resource="0" file="Source/UI/BuildPanel.h"/>
+      <FILE id="IPGrxV" name="BuildSystem.cpp" compile="1" resource="0" file="Source/UI/BuildSystem.cpp"/>
+      <FILE id="FrTc01" name="FreeToolchain.cpp" compile="1" resource="0" file="Source/UI/FreeToolchain.cpp"/>
+      <FILE id="FrTh02" name="FreeToolchain.h" compile="0" resource="0" file="Source/UI/FreeToolchain.h"/>
+      <FILE id="YbwwcL" name="BuildSystem.h" compile="0" resource="0" file="Source/UI/BuildSystem.h"/>
+      <FILE id="CxNRKf" name="SequencerEditor.cpp" compile="1" resource="0"
+            file="Source/UI/SequencerEditor.cpp"/>
+      <FILE id="MO8JId" name="SequencerEditor.h" compile="0" resource="0"
+            file="Source/UI/SequencerEditor.h"/>
+      <FILE id="N97x71" name="Theme.h" compile="0" resource="0" file="Source/UI/Theme.h"/>
+      <FILE id="ov6Hnp" name="WavetableEditor.cpp" compile="1" resource="0"
+            file="Source/UI/WavetableEditor.cpp"/>
+      <FILE id="LDaQIQ" name="WavetableEditor.h" compile="0" resource="0"
+            file="Source/UI/WavetableEditor.h"/>
+    </GROUP>
+    <GROUP id="{6A1F2C3D-0E4B-4C7A-9F21-0A0E6D1D1C0A}" name="Resources">
+      <FILE id="OgIcnB" name="open_grid_icon_1024.png" compile="0" resource="0"
+            file="Resources/Icon/open_grid_icon_1024.png"/>
+      <FILE id="OgIcnS" name="open_grid_icon_small_32.png" compile="0" resource="0"
+            file="Resources/Icon/open_grid_icon_small_32.png"/>
+    </GROUP>
+  </MAINGROUP>
+  <MODULES>
+    <MODULE id="juce_animation" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_devices" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_formats" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_plugin_client" showAllCode="1" useLocalCopy="0"
+            useGlobalPath="0"/>
+    <MODULE id="juce_audio_processors" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_processors_headless" showAllCode="1" useLocalCopy="0"
+            useGlobalPath="0"/>
+    <MODULE id="juce_audio_utils" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_core" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_data_structures" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_dsp" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_events" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_graphics" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_gui_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_gui_extra" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_opengl" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+  </MODULES>
+  <JUCEOPTIONS JUCE_STRICT_REFCOUNTEDPOINTER="1" JUCE_VST3_CAN_REPLACE_VST2="0"
+               JUCE_PLUGINHOST_VST3="1"/>
+  <EXPORTFORMATS>
+    <VS2026 targetFolder="Builds/VisualStudio2026" bigIcon="OgIcnB" smallIcon="OgIcnS">
+      <CONFIGURATIONS>
+        <CONFIGURATION isDebug="1" name="Debug" targetName="Spectra_grid"/>
+        <CONFIGURATION isDebug="0" name="Release" targetName="Spectra_grid" useRuntimeLibDLL="0" optimisation="3"
+                       linkTimeOptimisation="1"/>
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="juce_animation" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_basics" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_devices" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_formats" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_plugin_client" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors_headless" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_utils" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_core" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_data_structures" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_dsp" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_events" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_graphics" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_gui_basics" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_gui_extra" path="../../../juce/JUCE/modules"/>
+        <MODULEPATH id="juce_opengl" path="../../../juce/JUCE/modules"/>
+      </MODULEPATHS>
+    </VS2026>
+  </EXPORTFORMATS>
+</JUCERPROJECT>

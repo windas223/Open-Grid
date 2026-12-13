@@ -1,0 +1,103 @@
+[unison]
+  [ok] Uni Voices 1: identical to the plain oscillator
+  saw x7, 100 ct at A5: 7 peaks around the fundamental, level 0.457 (1 voice 0.457), L/R corr 0.78, CPU 2.22%
+  [ok] 7 detuned voices are there
+  [ok] level stays close to one voice (power-normalised)
+  [ok] stereo spread
+  [ok] Spread 0 = mono
+  sine          1 voice rms 0.566, 5 voices rms 0.566, corr 0.77, finite
+  [ok] sine: unison plays (finite, audible)
+  pulse         1 voice rms 0.799, 5 voices rms 0.799, corr 0.77, finite
+  [ok] pulse: unison plays (finite, audible)
+  triangle      1 voice rms 0.462, 5 voices rms 0.462, corr 0.77, finite
+  [ok] triangle: unison plays (finite, audible)
+  supersaw      1 voice rms 0.222, 5 voices rms 0.249, corr 0.50, finite
+  [ok] supersaw: unison plays (finite, audible)
+  fm_op         1 voice rms 0.566, 5 voices rms 0.566, corr 0.77, finite
+  [ok] fm_op: unison plays (finite, audible)
+  phase_dist    1 voice rms 0.566, 5 voices rms 0.565, corr 0.77, finite
+  [ok] phase_dist: unison plays (finite, audible)
+  wavetable     1 voice rms 0.347, 5 voices rms 0.347, corr 0.77, finite
+  [ok] wavetable: unison plays (finite, audible)
+  spectral_osc  1 voice rms 0.317, 5 voices rms 0.317, corr 0.77, finite
+  [ok] spectral_osc: unison plays (finite, audible)
+  additive      1 voice rms 0.315, 5 voices rms 0.315, corr 0.77, finite
+  [ok] additive: unison plays (finite, audible)
+  fm3           1 voice rms 0.533, 5 voices rms 0.535, corr 0.77, finite
+  [ok] fm3: unison plays (finite, audible)
+  complex_osc   1 voice rms 0.400, 5 voices rms 0.402, corr 0.77, finite
+  [ok] complex_osc: unison plays (finite, audible)
+  macro_osc     1 voice rms 0.111, 5 voices rms 0.113, corr 0.78, finite
+  [ok] macro_osc: unison plays (finite, audible)
+  karplus       1 voice rms 0.001, 5 voices rms 0.001, corr 0.75, finite
+  [ok] karplus: unison plays (finite, audible)
+  vector_synth  1 voice rms 0.234, 5 voices rms 0.230, corr 0.75, finite
+  [ok] vector_synth: unison plays (finite, audible)
+  modal         1 voice rms 0.009, 5 voices rms 0.008, corr 0.69, finite
+  [ok] modal: unison plays (finite, audible)
+  crossmod      1 voice rms 0.444, 5 voices rms 0.493, corr 0.77, finite
+  [ok] crossmod: unison plays (finite, audible)
+  [ok] Drift alone (1 voice) plays
+
+[pitch / sync / PW from oscillators]
+  osc -> Pitch: spectrum change 2.9 dB; LFO -> Pitch: level 0.461 (the note stays)
+  [ok] pitch modulation keeps the note and is clearly audible
+  saw -> saw.Sync: locked to the master, inharmonic (aliasing) -41.0 dB, change 2.6 dB
+  [ok] hard sync on saw works and is band-limited (< -38 dB)
+  sine -> pulse.Sync: locked to the master, inharmonic (aliasing) -48.3 dB, change 2.8 dB
+  [ok] hard sync on pulse works and is band-limited (< -45 dB)
+  saw -> sine.Sync: locked to the master, inharmonic (aliasing) -50.8 dB, change 2.8 dB
+  [ok] hard sync on sine works and is band-limited (< -48 dB)
+  saw -> triangle.Sync: locked to the master, inharmonic (aliasing) -47.1 dB, change 3.0 dB
+  [ok] hard sync on triangle works and is band-limited (< -45 dB)
+  saw -> supersaw.Sync: locked to the master, inharmonic (aliasing) -40.2 dB, change 4.2 dB
+  [ok] hard sync on supersaw works and is band-limited (< -37 dB)
+  saw -> fm_op.Sync: locked to the master, inharmonic (aliasing) -46.1 dB, change 2.7 dB
+  [ok] hard sync on fm_op works and is band-limited (< -42 dB)
+  sine -> pulse.Width: change 1.5 dB
+  [ok] PW modulation from an oscillator is audible
+
+[new modules]
+  [ok] Unit Delay: exactly one sample
+  Delay Line 10 ms: impulse at 580 (want 580)
+  [ok] Delay Line: sample-exact delay time
+  Integrator: 1 for 1 s -> 1.0000
+  [ok] Integrator: 1 per second
+  [ok] Differentiator: slope per second
+  [ok] Edge Detect: one trigger per rising crossing
+  [ok] Schmitt Trigger: no chatter on a noisy signal
+  [ok] Compare: equal within tolerance
+  [ok] Math Fn: sqrt, safe log of negatives
+  [ok] Wrap / Fold: 1.5 folds to 0.5, wraps to -0.5
+  Biquad LP at its cutoff: -3.01 dB
+  [ok] Biquad: -3 dB at the cutoff (Butterworth Q)
+  [ok] Switch: Select 2 = the 2nd connected input
+  [ok] Switch: Select 3 = the 3rd connected input (In 5), unconnected ones are skipped
+  [ok] Switch: Next steps through the inputs with a click-free crossfade
+  [ok] XFade: middle position = the middle input of three
+  [ok] XFade: equal power between neighbours
+  [ok] Router: input on output 3 only
+  Glide 100 ms: 99 % of the way after 100.1 ms
+  [ok] Glide: one knob = the glide time, no slide on the first note
+  [ok] Arithmetic: -1 mod 3 = 2, division by zero is safe
+  [ok] Memory: written values read back by index
+  [ok] Memory: linear interpolation between entries
+  [ok] Timer: seconds since trigger, ramp, gate for Length
+  [ok] Switch / XFade: input banks grow up to the engine's 64 ports (62 / 63 inputs)
+  [ok] Switch: Select 40 of 62 connected inputs
+
+[unison detune on many oscillators]
+  sine        5 voices, 80 ct: 5 peaks around 220 Hz
+  [ok] sine: unison voices are really detuned
+  pulse       5 voices, 80 ct: 5 peaks around 220 Hz
+  [ok] pulse: unison voices are really detuned
+  triangle    5 voices, 80 ct: 5 peaks around 220 Hz
+  [ok] triangle: unison voices are really detuned
+  fm_op       5 voices, 80 ct: 5 peaks around 220 Hz
+  [ok] fm_op: unison voices are really detuned
+  wavetable   5 voices, 80 ct: 5 peaks around 220 Hz
+  [ok] wavetable: unison voices are really detuned
+  phase_dist  5 voices, 80 ct: 5 peaks around 220 Hz
+  [ok] phase_dist: unison voices are really detuned
+
+ALL PASS

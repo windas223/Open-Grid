@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Open Grid - Windows installer (Setup.exe).
+  Built only in the solution configuration "Release EXE": after the Standalone and VST3 (Release|x64) are built,
+  it runs Inno Setup on Installer\OpenGrid.iss -> Output\Installer\OpenGrid-Setup-<version>.exe
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{0A6E7D1D-1C0A-4E7A-9B15-6F3B2A1E8C4D}</ProjectGuid>
+    <RootNamespace>Spectra_grid_Installer</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props"/>
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props"/>
+  <PropertyGroup>
+    <OutDir>$(SolutionDir)$(Platform)\$(Configuration)\Installer\</OutDir>
+    <IntDir>$(SolutionDir)$(Platform)\$(Configuration)\Installer\obj\</IntDir>
+    <SGRepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))</SGRepoRoot>
+    <SGIss>$(SGRepoRoot)\Installer\OpenGrid.iss</SGIss>
+    <!-- Inno Setup 6: env var INNO_SETUP_DIR, then the usual install folders (all users / winget per user) -->
+    <SGIscc Condition="'$(INNO_SETUP_DIR)' != '' and Exists('$(INNO_SETUP_DIR)\ISCC.exe')">$(INNO_SETUP_DIR)\ISCC.exe</SGIscc>
+    <SGIscc Condition="'$(SGIscc)' == '' and Exists('$(ProgramFiles)\Inno Setup 6\ISCC.exe')">$(ProgramFiles)\Inno Setup 6\ISCC.exe</SGIscc>
+    <SGIscc Condition="'$(SGIscc)' == '' and Exists('$(MSBuildProgramFiles32)\Inno Setup 6\ISCC.exe')">$(MSBuildProgramFiles32)\Inno Setup 6\ISCC.exe</SGIscc>
+    <SGIscc Condition="'$(SGIscc)' == '' and Exists('$(LOCALAPPDATA)\Programs\Inno Setup 6\ISCC.exe')">$(LOCALAPPDATA)\Programs\Inno Setup 6\ISCC.exe</SGIscc>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="..\..\Installer\OpenGrid.iss"/>
+    <None Include="..\..\Installer\desktop.ini"/>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets"/>
+
+  <Target Name="SGBuildInstaller" AfterTargets="Build">
+    <Error Condition="'$(SGIscc)' == ''"
+           Text="Open Grid: Inno Setup 6 not found. Install it (winget install --id JRSoftware.InnoSetup -e) or set INNO_SETUP_DIR, then build 'Release EXE' again." />
+    <Error Condition="!Exists('$(SGRepoRoot)\LICENSE')"
+           Text="Open Grid: $(SGRepoRoot)\LICENSE is missing. Add the GNU AGPLv3 text (https://www.gnu.org/licenses/agpl-3.0.txt); the installer shows and installs it." />
+    <Exec Command="&quot;$(SGIscc)&quot; /Q &quot;$(SGIss)&quot;" WorkingDirectory="$(SGRepoRoot)\Installer" />
+    <Message Importance="high" Text="Open Grid: INSTALLER READY -&gt; $(SGRepoRoot)\Output\Installer\" />
+  </Target>
+</Project>
