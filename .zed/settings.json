@@ -1,7 +1,0 @@
-{
-  "lsp": {
-    "clangd": {
-      "binary": {"arguments": ["--background-index", "--enable-config"]}
-    }
-  }
-}

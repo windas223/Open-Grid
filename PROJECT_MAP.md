@@ -10,7 +10,7 @@ Map for saving tokens: open the file you need, don't scan the whole repo. Update
 - `Builds/` VS projects + Zed/Ninja | `Output/` exe/VST3
 - `Resources/Icon/` app icon (SVG sources, `open_grid.ico`; wired via `Builds/VisualStudio2026/icon.ico` + `resources.rc`) | installer plan: `Docs/Installer_Plan_Windows.md`
 - `Backup_{BPM,Engines,Filters,Shapers}_2026-12-12/` snapshots (not part of the build)
-- Root notes: `README_v38..v47.md`, `BATCH_*.md`, `V27_4/V29_2..V29_6_STATUS.md`, `PRO_EQ_V27_5.md`
+- Old dev notes: `Docs/DevNotes/` (`README_v38..v47.md`, `BATCH_*.md`, `V27_4/V29_2..V29_6_STATUS.md`, `PRO_EQ_V27_5.md`)
 - `Spectra_grid.jucer` (Projucer), `compile_commands.json` + `.clangd` (Zed), `.github/workflows/engine-tests.yml` (CI)
 
 ## Engine / core (Source/Core)
@@ -60,5 +60,5 @@ Map for saving tokens: open the file you need, don't scan the whole repo. Update
 
 ## Docs / status
 - `Docs/Open_Grid_User_Manual_EN.md` (166 KB, read in parts), `Docs/Open_Grid_Module_Catalog_EN.md` (60 KB), `Docs/Module_Development_Manual.md` (how to write a module)
-- Status: `Docs/V29_7..V29_25_STATUS.md`; **`Docs/V29_26_STATUS.md` = rolling log V29.26+ (newest)**; older ones in root (V27_4, V29_2..6) + `README_v38..v47.md`
+- Status: `Docs/V29_7..V29_25_STATUS.md`; **`Docs/V29_26_STATUS.md` = rolling log V29.26+ (newest)**; older ones in `Docs/DevNotes/`
 - Topics: `Docs/Filter_Expansion_V25_*.md`, `Ultimate_Filters_V25.md`, `PolyADAA.md`, `DSP_Lab_*.md`, `UI_Lab_V*.md`, `MIDI_MPE_V22.md`, `Generative_V2x.md`, `THIRD_PARTY_NOTICES.md`

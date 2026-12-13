@@ -98,3 +98,6 @@ desktop.ini
 .DS_Store
 *.swp
 *~
+
+# Zed editor settings are local (see Docs/Zed_Windows_Setup.md)
+/.zed/
