@@ -1,0 +1,13 @@
+# Pliki .inc to C++ (GitHub błędnie rozpoznaje je jako NASL)
+*.inc linguist-language=C++
+
+# Kod zewnętrzny nie liczy się do statystyk
+Source/ThirdParty/** linguist-vendored
+JuceLibraryCode/** linguist-vendored
+
+# Skrypty pomocnicze i instalator nie liczą się do statystyk
+*.ps1 linguist-detectable=false
+*.iss linguist-detectable=false
+*.py linguist-detectable=false
+Tools/** linguist-detectable=false
+Installer/** linguist-detectable=false
