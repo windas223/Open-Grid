@@ -5,7 +5,7 @@
 <h1 align="center">Open Grid</h1>
 
 <p align="center">
-  Build your own synths, effects and MIDI tools by connecting modules.<br>
+  Build synths, effects and MIDI tools with <strong>361 built-in modules</strong>.<br>
   Play standalone or load Open Grid as a VST3 in your DAW.
 </p>
 
@@ -18,7 +18,7 @@
 <p align="center">
   <a href="#make-your-first-sound">Installation</a> &nbsp;·&nbsp;
   <a href="Docs/Open_Grid_User_Manual_EN.md">User manual</a> &nbsp;·&nbsp;
-  <a href="Docs/Open_Grid_Module_Catalog_EN.md">Module catalog</a> &nbsp;·&nbsp;
+  <a href="Docs/Open_Grid_Module_Catalog_EN.md">Archived module catalog</a> &nbsp;·&nbsp;
   <a href="https://github.com/windas223/Open-Grid/issues">Report a bug</a>
 </p>
 
@@ -56,7 +56,7 @@ Press **F1** for searchable help, or open the [user manual](Docs/Open_Grid_User_
 - **Performance** includes Voice Stack unison, an arpeggiator, chord and strum tools, MIDI Learn and 1,024 automatable macros.
 - **Routing** supports audio, pitch, gate, modulation and phase connections. Host VST3 and CLAP plugins inside a patch.
 
-[Browse the module catalog](Docs/Open_Grid_Module_Catalog_EN.md)
+[Browse the archived catalog of 228 registrations (November 2026)](Docs/Open_Grid_Module_Catalog_EN.md)
 
 </details>
 

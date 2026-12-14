@@ -4,7 +4,7 @@
 
 [**↓ Download the Windows installer (.exe)**](https://github.com/windas223/Open-Grid/releases/download/DSP/OpenGrid-Setup-0.1.1.exe)
 
-Connect modules to build a synth, process audio or sequence MIDI. Start with a factory preset and change the patch as you play.
+Choose from **361 built-in modules** to build a synth, process audio or sequence MIDI. Start with a factory preset and change the patch as you play.
 
 ### Installation
 
