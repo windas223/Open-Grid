@@ -46,7 +46,12 @@ namespace ProjectInfo
 {
     const char* const  projectName    = "Spectra_grid";
     const char* const  companyName    = "Spectra";
-    const char* const  versionString  = "0.1.0";
-    const int          versionNumber  = 0x100;
+   #if defined(JucePlugin_VersionString) && defined(JucePlugin_VersionCode)
+    const char* const  versionString  = JucePlugin_VersionString;
+    const int          versionNumber  = JucePlugin_VersionCode;
+   #else
+    const char* const  versionString  = "0.1.1";
+    const int          versionNumber  = 0x101;
+   #endif
 }
 #endif

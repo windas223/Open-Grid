@@ -39,12 +39,13 @@
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets"/>
 
+  <PropertyGroup><DisableFastUpToDateCheck>true</DisableFastUpToDateCheck></PropertyGroup>
   <Target Name="SGBuildInstaller" AfterTargets="Build">
     <Error Condition="'$(SGIscc)' == ''"
            Text="Open Grid: Inno Setup 6 not found. Install it (winget install --id JRSoftware.InnoSetup -e) or set INNO_SETUP_DIR, then build 'Release EXE' again." />
     <Error Condition="!Exists('$(SGRepoRoot)\LICENSE')"
            Text="Open Grid: $(SGRepoRoot)\LICENSE is missing. Add the GNU AGPLv3 text (https://www.gnu.org/licenses/agpl-3.0.txt); the installer shows and installs it." />
-    <Exec Command="&quot;$(SGIscc)&quot; /Q &quot;$(SGIss)&quot;" WorkingDirectory="$(SGRepoRoot)\Installer" />
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(SGRepoRoot)\Installer\Release.ps1&quot; -MSBuild &quot;$(MSBuildBinPath)\MSBuild.exe&quot; -Compiler &quot;$(SGIscc)&quot;" WorkingDirectory="$(SGRepoRoot)\Installer" />
     <Message Importance="high" Text="Open Grid: INSTALLER READY -&gt; $(SGRepoRoot)\Output\Installer\" />
   </Target>
 </Project>

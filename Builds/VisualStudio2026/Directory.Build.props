@@ -9,6 +9,13 @@
 -->
 <Project>
   <PropertyGroup>
+    <SGVersion Condition="'$(SGVersion)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\..\Spectra_grid.jucer')), '(?&lt;=version=&quot;)\d+\.\d+\.\d+(?=&quot;)').Value)</SGVersion>
+    <SGMajor>$([System.Version]::Parse('$(SGVersion)').Major)</SGMajor>
+    <SGMinor>$([System.Version]::Parse('$(SGVersion)').Minor)</SGMinor>
+    <SGPatch>$([System.Version]::Parse('$(SGVersion)').Build)</SGPatch>
+    <SGVersionCode>$([MSBuild]::Add($([MSBuild]::Multiply($(SGMajor),65536)),$([MSBuild]::Add($([MSBuild]::Multiply($(SGMinor),256)),$(SGPatch)))))</SGVersionCode>
+  </PropertyGroup>
+  <PropertyGroup>
     <SGJuceDir Condition="'$(SGJuceDir)' == '' and '$(JUCE_DIR)' != '' and Exists('$(JUCE_DIR)\modules\juce_core\juce_core.h')">$(JUCE_DIR)</SGJuceDir>
   </PropertyGroup>
 

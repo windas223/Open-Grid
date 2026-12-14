@@ -19,10 +19,6 @@ EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Spectra_grid - VST3 Manifest Helper", "Spectra_grid_VST3ManifestHelper.vcxproj", "{76D85217-28DF-EDCC-0A68-05316A0BBA5B}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Open Grid - Installer (Setup.exe, Release EXE only)", "Spectra_grid_Installer.vcxproj", "{0A6E7D1D-1C0A-4E7A-9B15-6F3B2A1E8C4D}"
-	ProjectSection(ProjectDependencies) = postProject
-		{2E42FA71-E7FC-6B84-8469-686CA7462FAC} = {2E42FA71-E7FC-6B84-8469-686CA7462FAC}
-		{C8AC7AE4-125D-5797-EEA8-43871746E869} = {C8AC7AE4-125D-5797-EEA8-43871746E869}
-	EndProjectSection
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -48,13 +44,9 @@ Global
 		{76D85217-28DF-EDCC-0A68-05316A0BBA5B}.Release|x64.ActiveCfg = Release|Win32
 		{76D85217-28DF-EDCC-0A68-05316A0BBA5B}.Release|x64.Build.0 = Release|Win32
 		{2E42FA71-E7FC-6B84-8469-686CA7462FAC}.Release EXE|x64.ActiveCfg = Release|x64
-		{2E42FA71-E7FC-6B84-8469-686CA7462FAC}.Release EXE|x64.Build.0 = Release|x64
 		{C8AC7AE4-125D-5797-EEA8-43871746E869}.Release EXE|x64.ActiveCfg = Release|x64
-		{C8AC7AE4-125D-5797-EEA8-43871746E869}.Release EXE|x64.Build.0 = Release|x64
 		{8E48A44D-F5BC-ACED-ABD6-9FE3B8C45538}.Release EXE|x64.ActiveCfg = Release|x64
-		{8E48A44D-F5BC-ACED-ABD6-9FE3B8C45538}.Release EXE|x64.Build.0 = Release|x64
 		{76D85217-28DF-EDCC-0A68-05316A0BBA5B}.Release EXE|x64.ActiveCfg = Release|Win32
-		{76D85217-28DF-EDCC-0A68-05316A0BBA5B}.Release EXE|x64.Build.0 = Release|Win32
 		{0A6E7D1D-1C0A-4E7A-9B15-6F3B2A1E8C4D}.Debug|x64.ActiveCfg = Release|x64
 		{0A6E7D1D-1C0A-4E7A-9B15-6F3B2A1E8C4D}.Release|x64.ActiveCfg = Release|x64
 		{0A6E7D1D-1C0A-4E7A-9B15-6F3B2A1E8C4D}.Release EXE|x64.ActiveCfg = Release|x64

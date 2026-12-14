@@ -9,14 +9,14 @@
   Play standalone or load Open Grid as a VST3 in your DAW.
 </p>
 
-<h2 align="center"><a href="https://github.com/windas223/Open-Grid/releases/download/DSP/OpenGrid-Setup-0.1.1.exe">↓ Download Open Grid 0.1.1 for Windows x64</a></h2>
+<h2 align="center"><a href="https://github.com/windas223/Open-Grid/releases">↓ Download Open Grid for Windows x64</a></h2>
 
 <p align="center">
   <strong>Pre-alpha</strong> &nbsp;·&nbsp; Windows 10 / 11 &nbsp;·&nbsp; Standalone + VST3 &nbsp;·&nbsp; Free and open source
 </p>
 
 <p align="center">
-  <a href="https://github.com/windas223/Open-Grid/releases">All releases</a> &nbsp;·&nbsp;
+  <a href="#make-your-first-sound">Installation</a> &nbsp;·&nbsp;
   <a href="Docs/Open_Grid_User_Manual_EN.md">User manual</a> &nbsp;·&nbsp;
   <a href="Docs/Open_Grid_Module_Catalog_EN.md">Module catalog</a> &nbsp;·&nbsp;
   <a href="https://github.com/windas223/Open-Grid/issues">Report a bug</a>
@@ -26,7 +26,7 @@
 
 ## Make your first sound
 
-1. Run `OpenGrid-Setup-0.1.1.exe` and choose **Standalone**, **VST3** or both.
+1. On the [Releases page](https://github.com/windas223/Open-Grid/releases), open **Assets** for the newest build and download the **OpenGrid-Setup** file ending in `.exe`. Run it and choose **Standalone**, **VST3** or both.
 2. Open **Open Grid** from the Start menu or rescan VST3 plugins in your DAW.
 3. Open **Preset Browser**, load a patch and play a few notes. Select a module to explore its controls in the Inspector.
 
