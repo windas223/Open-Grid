@@ -1,10 +1,6 @@
-# Test every PR, manual run and push except README-only pushes. No JUCE required.
+# Pre-alpha: run manually from GitHub Actions.
 name: engine tests
 on:
-  push:
-    paths-ignore:
-      - 'README.md'
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
