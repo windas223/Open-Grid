@@ -169,11 +169,11 @@ int main (int argc, char** argv)
     duplicate.output = 6;
     auto simpler = duplicate;
     simplify (simpler);
-    if (active (simpler)[5] || sample (duplicate, 0.41, 0) != sample (simpler, 0.41, 0)) return 18;
+    if (sg::discovery::active (simpler)[5] || sample (duplicate, 0.41, 0) != sample (simpler, 0.41, 0)) return 18;
     duplicate.graph[0] = { Op::delay, 0, 0 };
     duplicate.graph[1] = duplicate.graph[0];
     simplify (duplicate);
-    if (! active (duplicate)[5]) return 19;
+    if (! sg::discovery::active (duplicate)[5]) return 19;
 
     Program feedback {};
     feedback.graph[0] = { Op::sum, 0, 1 };
@@ -251,11 +251,11 @@ int main (int argc, char** argv)
     if (! left || ! right) return 30;
     host.outputs = { left->front(), right->front() };
     if (! host.valid() || host.parameters.size() != 2) return 31;
-    dynamic::Voice independent (host);
+    dynamic::Voice independentVoice (host);
     std::array<Tangent, 2> computed;
-    const std::array<double, 2> impulse { 1, 0 }, silence { 0, 0 };
-    if (! independent.step (host, impulse, computed, 0) || computed[0].value != 1
-        || ! independent.step (host, silence, computed, 0) || computed[0].value != 0.35
+    const std::array<double, 2> impulse { 1, 0 }, silentInput { 0, 0 };
+    if (! independentVoice.step (host, impulse, computed, 0) || computed[0].value != 1
+        || ! independentVoice.step (host, silentInput, computed, 0) || computed[0].value != 0.35
         || computed[0].slope != 1 || computed[1].value != 0 || computed[1].slope != 0) return 32;
     const std::array<double, 6> samples { 1, 0, 0, 0, 0, 0 };
     const std::array<double, 6> targetRender { 1, 0, 0.6, 0, 0.36, 0 };

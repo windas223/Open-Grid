@@ -9,6 +9,7 @@
 // (tilt, odd / even, stretch), slow motion and freezing - the shared playback engine.
 #pragma once
 #include "SGCore.h"
+#include "SGBandLimited.h"
 #include <vector>
 #include <complex>
 #include <cmath>
@@ -31,6 +32,17 @@ struct Track
 {
     int start = 0, slot = 0;              // first frame; oscillator slot (no two live tracks share one)
     std::vector<float> hz, a[2];          // per frame from start
+    // Unit phasor R relative to L. Empty on mono tracks.
+    std::vector<std::complex<float>> spatial;
+    std::complex<float> rotation (int index, float frac) const noexcept
+    {
+        if (spatial.empty()) return { 1, 0 };
+        if (index < 0) return spatial.front();
+        if (index + 1 >= len()) return spatial.back();
+        const auto z = spatial[index] + frac * (spatial[index + 1] - spatial[index]);
+        const float p = std::norm (z);
+        return p > 1e-8f ? z / std::sqrt (p) : spatial[index];
+    }
     std::vector<float> ph;                // v29.30 sine phase at the frame centre (radians, wrapped)
     std::vector<float> bw;                // v29.32 noisiness 0 (pure sine) .. 1 (noise band around the partial)
     int len() const { return (int) hz.size(); }
@@ -43,6 +55,7 @@ struct Model
     std::vector<Track> tracks;
     std::vector<std::vector<int>> live;   // per frame: tracks sounding in it, loudest first
     std::vector<float> env;               // [frame * kBands + b]  log spectral envelope of the partials (mid)
+    std::vector<std::complex<float>> coherence; // normalized cross-spectrum R * conj(L)
     std::vector<float> noise[2];          // [frame * kBands + b]  noise variance per Hz
     std::vector<float> f0;                // per frame (Hz, 0 = none)
     std::vector<int> onsets;              // transient positions (samples)
@@ -86,6 +99,7 @@ inline std::shared_ptr<const Model> analyseWindow (const float* l, const float* 
     const int N = m.N, hop = m.hop, H = N / 2;
     m.frames = std::max (1, (len + N / 2) / hop);
     for (int b = 0; b <= kBands; ++b) m.bandHz[b] = 30.0f * std::pow (std::min (23900.0f, 0.499f * (float) sr) / 30.0f, (float) b / kBands);
+    (void) sg::hq::Kernel::get(); // prepare interpolation coefficients off the audio thread
     m.audio[0].assign (l, l + len); m.audio[1].assign (r, r + len);
     auto at = [&] (const float* x, int i) { return i >= 0 && i < len ? x[i] : 0.0f; };
     const auto& fft = sg::FFT::get (N);
@@ -110,7 +124,10 @@ inline std::shared_ptr<const Model> analyseWindow (const float* l, const float* 
     for (auto& n : m.noise) n.assign ((size_t) m.frames * kBands, 0.0f);
     m.f0.assign ((size_t) m.frames, 0.0f);
     m.live.assign ((size_t) m.frames, {});
-    struct Pk { float hz, al, ar, mid, ph; };
+    const bool stereo = l != r && ! std::equal (l, l + len, r);
+    if (stereo) m.coherence.resize ((size_t) m.frames * kBands);
+    std::vector<std::complex<float>> leftResidual (stereo ? Ns / 2 : 0);
+    struct Pk { float hz, al, ar, mid, ph; std::complex<float> spatial; };
     std::vector<Pk> pk, prevPk;
     std::vector<int> prevTrack, curTrack;
     std::vector<int> slotFreeAt; // frame index after which the slot is free
@@ -162,7 +179,11 @@ inline std::shared_ptr<const Model> analyseWindow (const float* l, const float* 
             double hzPk = (k + d) * binHz;
             // phase at the window centre: angle (X_k) + pi k is the cosine phase there; our oscillators output sin -> + pi / 2
             const std::complex<float> xm = bl[(size_t) k] + br[(size_t) k];
-            float phc = std::arg (xm) + (float) M_PI * (float) (k & 1) + 0.5f * (float) M_PI;
+            const auto xl = bl[(size_t) k], xr = br[(size_t) k];
+            const auto cross = xr * std::conj (xl);
+            const float length = std::abs (cross);
+            const auto spatial = stereo && length > 1e-20f ? cross / length : std::complex<float> (1, 0);
+            float phc = std::arg (stereo ? (std::norm (xl) > 1e-20f ? xl : xr) : xm) + (float) M_PI * (float) (k & 1) + 0.5f * (float) M_PI;
             if (k >= 3 && k + 3 < H)
             {   // v29.34 DDM: least squares over 5 bins  r1 X_w + 2 r2 X_tw = -X_w' + j (w - w_k) X_w  (frequencies relative to bin k)
                 using C = std::complex<double>;
@@ -194,7 +215,7 @@ inline std::shared_ptr<const Model> analyseWindow (const float* l, const float* 
                     }
                 }
             }
-            pk.push_back ({ (float) hzPk, std::sqrt (pl[(size_t) k]) * corr, std::sqrt (pr[(size_t) k]) * corr, v * corr, phc });
+            pk.push_back ({ (float) hzPk, std::sqrt (pl[(size_t) k]) * corr, std::sqrt (pr[(size_t) k]) * corr, v * corr, phc, spatial });
         }
         if ((int) pk.size() > kMaxPeaks)
         {
@@ -229,7 +250,7 @@ inline std::shared_ptr<const Model> analyseWindow (const float* l, const float* 
                 t = (int) m.tracks.size(); m.tracks.emplace_back(); m.tracks.back().start = f; curTrack[i] = t;
             }
             auto& tr = m.tracks[(size_t) t];
-            tr.hz.push_back (pk[i].hz); tr.a[0].push_back (pk[i].al); tr.a[1].push_back (pk[i].ar); tr.ph.push_back (pk[i].ph); tr.bw.push_back (0.0f);
+            tr.hz.push_back (pk[i].hz); tr.a[0].push_back (pk[i].al); tr.a[1].push_back (pk[i].ar); tr.ph.push_back (pk[i].ph); if (stereo) tr.spatial.push_back (pk[i].spatial); tr.bw.push_back (0.0f);
         }
         prevPk = pk; prevTrack = curTrack;
         // envelope: max peak level per band (log), filled across empty bands afterwards
@@ -321,13 +342,31 @@ inline std::shared_ptr<const Model> analyseWindow (const float* l, const float* 
                         if (ch == 0) tr.bw.back() = (float) std::min (0.95, share);
                     }
                 }
+                float leftPower[kBands] {}, rightPower[kBands] {};
                 for (int k = 1; k < Ns / 2; ++k)
                 {
                     const float hz = (float) (k * binHzS);
                     if (hz < m.bandHz[0] || hz >= m.bandHz[kBands]) continue;
                     const int b = bandOf (m, hz); ++all[b];
+                    if (stereo)
+                    {
+                        const auto z = bs[k] * (std::sqrt (std::max (0.f, res[k])) / (std::abs (bs[k]) + 1e-20f));
+                        if (ch == 0) leftResidual[k] = z;
+                        else
+                        {
+                            m.coherence[(size_t) f * kBands + b] += z * std::conj (leftResidual[k]);
+                            leftPower[b] += std::norm (leftResidual[k]);
+                            rightPower[b] += std::norm (z);
+                        }
+                    }
                     pw[b] += 0.5 * std::max (0.0f, res[(size_t) k]) / 1.5; ++cnt[b];
                 }
+                if (stereo && ch == 1)
+                    for (int b = 0; b < kBands; ++b)
+                    {
+                        auto& z = m.coherence[(size_t) f * kBands + b];
+                        z /= std::max (1e-20f, std::max (std::abs (z), std::sqrt (leftPower[b] * rightPower[b])));
+                    }
                 float* NZ = &m.noise[ch][(size_t) f * kBands];
                 for (int b = 0; b < kBands; ++b)
                     NZ[b] = cnt[b] > 0 ? (float) (pw[b] / cnt[b] / binHzS) : 0.0f;   // variance per Hz
@@ -608,10 +647,61 @@ struct Settings
     float morph = 0.0f, refA = 261.63f, refB = 261.63f;
 };
 
-struct Player
+// Shared source-clock attack replay for OG Model and tracked/harmonic Resynth X.
+struct AttackReplay
+{
+    double trPos = -1; int trAge = 0, trDelay = 0, nextOnset = 0;
+    bool trSynced = false;             // v29.34 the partials already took over the replayed attack's phases
+
+    void mixAttack (const std::vector<int>& onsets, const float* left, const float* right,
+                    int length, double sr, double pos, double advance, double rho, double outSr,
+                    float amount, float gain, float* outL, float* outR, int n)
+    {
+        if (rho <= 0 || sr <= 0 || outSr <= 0) return;
+        const double posEnd = pos + advance * n;
+        if (amount > 0.0f)
+        {
+            // v29.34 the replay is placed to the sample, so that the attack sounds exactly when the playback reaches it (it
+            // used to start with the block, up to 64 samples off: a comb filter / click at every attack)
+            while (advance > 0.0 && nextOnset < (int) onsets.size())
+            {
+                const double rate = rho * sr / outSr, lead = 0.002 * outSr, tO = (onsets[(size_t) nextOnset] - pos) / advance;   // output samples to the attack
+                if (tO - lead >= n) break;
+                if (trPos >= 0.0 && std::abs (rate - advance) < 1e-3 * rate)
+                { trAge = std::min (trAge, (int) (0.001 * outSr)); trSynced = false; ++nextOnset; continue; }                     // same clock: the original just keeps running
+                if (tO < -0.01 * outSr) { ++nextOnset; continue; }                                                                // long past (it fell into another replay): a late replay would stutter
+                if (trPos >= 0.0) break;
+                trDelay = (int) std::max (0.0, std::ceil (tO - lead));
+                trPos = onsets[(size_t) nextOnset] - (tO - trDelay) * rate; trAge = 0; trSynced = false; ++nextOnset;
+                if (trPos < 0.0) { trDelay += (int) std::ceil (-trPos / rate); trPos = 0.0; }
+            }
+            if (trPos >= 0)
+            {
+                const int up = std::max (1, (int) (0.001 * outSr)), hold = (int) (0.025 * outSr), down = std::max (1, (int) (0.012 * outSr));
+                for (int t = 0; t < n; ++t)
+                {
+                    if (trDelay > 0) { --trDelay; continue; }
+                    const float w = amount * (trAge < up ? (float) trAge / up : trAge < up + hold ? 1.0f : std::max (0.0f, 1.0f - (float) (trAge - up - hold) / down));
+                    sg::hq::Coeffs taps;
+                    taps.set (trPos);
+                    const float dry = 1.0f - std::min (1.0f, w);
+                    outL[t] = outL[t] * dry + taps.applyFinite (left, length) * w * gain;
+                    outR[t] = outR[t] * dry + taps.applyFinite (right, length) * w * gain;
+                    trPos += rho * sr / outSr; ++trAge;
+                    if (trAge > up + hold + down) { trPos = -1; break; }
+                }
+            }
+        }
+        else if (nextOnset < (int) onsets.size() && onsets[(size_t) nextOnset] <= posEnd) ++nextOnset;
+    }
+};
+
+struct Player : AttackReplay
 {
     double pos = 0;            // source position (samples)
     // oscillator slots
+    // Keep both quadrature gains across render calls, including release ramps.
+    std::complex<float> rot[kMaxSlots], bRot[kMaxSlots];
     float zr[kMaxSlots], zi[kMaxSlots], amp[2][kMaxSlots];
     int owner[kMaxSlots];
     float mot[kMaxSlots], motT[kMaxSlots], fmot[kMaxSlots], fmotT[kMaxSlots];
@@ -665,8 +755,7 @@ struct Player
     float nbuf[2][M] {}; int nRead = M / 2;
     std::complex<float> nsc[M];
     // transient replay
-    double trPos = -1; int trAge = 0, trDelay = 0, nextOnset = 0;
-    bool trSynced = false;             // v29.34 the partials already took over the replayed attack's phases
+
     uint32_t rng = 1;
     float rnd() { rng = rng * 1664525u + 1013904223u; return (float) (rng >> 8) / 8388608.0f - 1.0f; }
 
@@ -754,7 +843,7 @@ struct Player
                 if (! tr.bw.empty()) bwv = ends ? tr.bw[(size_t) k0] : tr.bw[(size_t) k0] + (tr.bw[(size_t) k1] - tr.bw[(size_t) k0]) * ft;
             }
             const int s = tr.slot;
-            if (owner[s] != ti) { owner[s] = ti; mGain[s] = -1.0f; const float ph = (float) M_PI * rnd(); zr[s] = std::cos (ph); zi[s] = std::sin (ph); amp[0][s] = amp[1][s] = 0; }
+            if (owner[s] != ti) { owner[s] = ti; rot[s] = tr.rotation (k0, ft); mGain[s] = -1.0f; const float ph = (float) M_PI * rnd(); zr[s] = std::cos (ph); zi[s] = std::sin (ph); amp[0][s] = amp[1][s] = 0; }
             touched[s] = 1;
             const float h = fund > 0 ? hz / fund : 0.0f;
             double fr = hz;
@@ -786,12 +875,23 @@ struct Player
                 const double gk = st.tonal > 1e-6f ? g / st.tonal : g;
                 eAll += e; eKept += e * std::min (1.0, gk * gk);
             }
+            auto spatial = tr.rotation (k0, ft);
             if (morphing)
             {
                 float gT = mb != nullptr ? 1.0f - mo : 1.0f, rT = 1.0f;
                 if (mb != nullptr && mPair[s] >= 0)
                 {
                     float hb, ab[2]; trackB (mPair[s], hb, ab);
+                    const auto& targetTrack = mb->tracks[(size_t) mPair[s]];
+                    const auto targetRot = targetTrack.rotation (bf0 - targetTrack.start, bft);
+                    if (targetRot != spatial)
+                        spatial *= std::polar (1.0f, mo * std::arg (targetRot * std::conj (spatial)));
+                    const float sum = ab[0] + ab[1];
+                    if (sum > 1e-9f)
+                    {
+                        const float delta = mo * ((a[0] + a[1]) * ab[0] / sum - a[0]);
+                        a[0] += delta; a[1] -= delta;
+                    }
                     rT = std::pow (hb / fundB * fundA / std::max (1.0f, hz), mo);
                     float lg = std::log ((ab[0] + ab[1] + 1e-9f) / (a[0] + a[1] + 1e-9f));
                     if (st.formant > 0.0f)
@@ -832,8 +932,20 @@ struct Player
             float t0 = a[0] * g, t1 = a[1] * g;
             if (blurC > 0.0f) { t0 = a0 * blurC + t0 * (1.0f - blurC); t1 = a1 * blurC + t1 * (1.0f - blurC); }
             const float d0 = (t0 - a0) / n, d1 = (t1 - a1) / n;
+            auto rightGain = rot[s] * a1;
+            const auto step = (spatial * t1 - rightGain) / (float) n;
+            const bool centred = rot[s] == std::complex<float> (1, 0) && spatial == rot[s];
+            rot[s] = spatial;
             const float bwp = std::clamp (bwv * st.noisiness, 0.0f, 0.98f);
-            if (bwp < 0.02f)
+            if (bwp < 0.02f && ! centred)
+                for (int t = 0; t < n; ++t)
+                {
+                    const float nx = x * c - y * sn; y = x * sn + y * c; x = nx;
+                    a0 += d0; rightGain += step;
+                    outL[t] += a0 * y;
+                    outR[t] += rightGain.real() * y + rightGain.imag() * x;
+                }
+            else if (bwp < 0.02f)
                 for (int t = 0; t < n; ++t) { const float nx = x * c - y * sn; y = x * sn + y * c; x = nx; a0 += d0; a1 += d1; outL[t] += a0 * y; outR[t] += a1 * y; }
             else
             {   // noise-modulated sine: sqrt (1 - bw) sine + sqrt (bw) x (sine x unit-variance ~60 Hz low-passed noise)
@@ -844,7 +956,9 @@ struct Player
                     const float nx = x * c - y * sn; y = x * sn + y * c; x = nx; a0 += d0; a1 += d1;
                     rng = rng * 1664525u + 1013904223u; z += nK * ((float) (rng >> 8) / 8388608.0f - 1.0f - z);
                     const float v = y * (cs + cn * z);
-                    outL[t] += a0 * v; outR[t] += a1 * v;
+                    outL[t] += a0 * v;
+                    rightGain += step;
+                    outR[t] += centred ? a1 * v : (rightGain.real() * y + rightGain.imag() * x) * (cs + cn * z);
                 }
                 nz[s] = z;
             }
@@ -868,11 +982,14 @@ struct Player
         if (morphing)
         {
             static thread_local char bTouched[kMaxSlots]; std::fill (bTouched, bTouched + kMaxSlots, (char) 0);
-            auto bVoice = [&] (int s, double f, float t0, float t1)
+            auto bVoice = [&] (int s, double f, float t0, float t1, std::complex<float> targetRot)
             {
                 const float w = (float) (2.0 * M_PI * std::min (f, ny) / outSr), c = std::cos (w), sn = std::sin (w);
+                auto right = bRot[s] * bAmp[1][s];
+                const auto delta = (targetRot * t1 - right) / (float) n;
+                bRot[s] = targetRot;
                 float x = bzr[s], y = bzi[s], a0 = bAmp[0][s], a1 = bAmp[1][s]; const float d0 = (t0 - a0) / n, d1 = (t1 - a1) / n;
-                for (int t = 0; t < n; ++t) { const float nx = x * c - y * sn; y = x * sn + y * c; x = nx; a0 += d0; a1 += d1; outL[t] += a0 * y; outR[t] += a1 * y; }
+                for (int t = 0; t < n; ++t) { const float nx = x * c - y * sn; y = x * sn + y * c; x = nx; a0 += d0; a1 += d1; outL[t] += a0 * y; right += delta; outR[t] += right.real() * y + right.imag() * x; }
                 const float k = 1.5f - 0.5f * (x * x + y * y); bzr[s] = x * k; bzi[s] = y * k; bAmp[0][s] = t0; bAmp[1][s] = t1;
             };
             if (mb != nullptr && st.tonal > 0.0f)
@@ -890,12 +1007,12 @@ struct Player
                     if (st.shape.tilt != 0.0f) g *= std::exp2 (st.shape.tilt / 6.02f * std::log2 (std::max (0.25f, h)));
                     if (st.hook != nullptr) { float hg = 1.0f, hm = 1.0f; st.hook (st.hookCtx, h, (float) f, 0.5f * (ab[0] + ab[1]) * g, hg, hm); g *= hg; f *= hm; }
                     if (bOwner[s] != ti) { bOwner[s] = ti; const float ph = (float) M_PI * rnd(); bzr[s] = std::cos (ph); bzi[s] = std::sin (ph); bAmp[0][s] = bAmp[1][s] = 0.0f; }
-                    bTouched[s] = 1; bVoice (s, f, ab[0] * g, ab[1] * g);
+                    bTouched[s] = 1; bVoice (s, f, ab[0] * g, ab[1] * g, mb->tracks[ti].rotation (bf0 - mb->tracks[ti].start, bft));
                 }
             }
             for (int s = 0; s < kMaxSlots; ++s)
                 if (! bTouched[s] && (bAmp[0][s] > 0.0f || bAmp[1][s] > 0.0f))
-                { bVoice (s, mModel != nullptr && bOwner[s] >= 0 ? (double) mModel->tracks[(size_t) bOwner[s]].hz.back() / fundB * fundA * st.rho : 0.0, 0.0f, 0.0f); bOwner[s] = -1; }
+                { bVoice (s, mModel != nullptr && bOwner[s] >= 0 ? (double) mModel->tracks[(size_t) bOwner[s]].hz.back() / fundB * fundA * st.rho : 0.0, 0.0f, 0.0f, bRot[s]); bOwner[s] = -1; }
         }
         // slots that fell silent: ramp down
         for (int s = 0; s < m.slots; ++s)
@@ -904,7 +1021,7 @@ struct Player
                 float x = zr[s], y = zi[s], a0 = amp[0][s], a1 = amp[1][s];
                 const float w = (float) (2.0 * M_PI * (owner[s] >= 0 ? m.tracks[(size_t) owner[s]].hz.back() * st.rho : 0.0) / outSr), c = std::cos (w), sn = std::sin (w);
                 const float d0 = a0 / n, d1 = a1 / n;
-                for (int t = 0; t < n; ++t) { const float nx = x * c - y * sn; y = x * sn + y * c; x = nx; a0 -= d0; a1 -= d1; outL[t] += a0 * y; outR[t] += a1 * y; }
+                for (int t = 0; t < n; ++t) { const float nx = x * c - y * sn; y = x * sn + y * c; x = nx; a0 -= d0; a1 -= d1; outL[t] += a0 * y; outR[t] += a1 * (rot[s].real() * y + rot[s].imag() * x); }
                 zr[s] = x; zi[s] = y; amp[0][s] = amp[1][s] = 0; owner[s] = -1;
             }
         // noise
@@ -922,6 +1039,7 @@ struct Player
             {
                 if (nRead >= M / 2)
                 {   // next frame: random phases, magnitude from the density (variance per Hz) at the shifted frequency
+                    std::complex<float> sharedPhase[M / 2];
                     for (int ch = 0; ch < 2; ++ch)
                     {
                         float D[kBands]; for (int b = 0; b < kBands; ++b) D[b] = (N0[ch][b] + (N1[ch][b] - N0[ch][b]) * ft) * nGuard * nGuard;
@@ -937,7 +1055,22 @@ struct Player
                             const float v = bandInterp (m, D, srcHz, false) * (float) bw;      // variance in this bin
                             const float mg = std::sqrt (0.5f * v) * st.noise;
                             const float ph = (float) M_PI * rnd();
-                            nsc[j] = std::polar (mg, ph); nsc[M - j] = std::conj (nsc[j]);
+                            const auto unit = std::polar (1.f, ph);
+                            if (ch == 0) { sharedPhase[j] = unit; nsc[j] = mg * unit; }
+                            else
+                            {
+                                auto corr = [] (const Model& src, int i, int j1, float t, float hz)
+                                {
+                                    if (src.coherence.empty()) return std::complex<float> (1, 0);
+                                    const int b = bandOf (src, hz);
+                                    return src.coherence[(size_t) i * kBands + b] * (1 - t)
+                                         + src.coherence[(size_t) j1 * kBands + b] * t;
+                                };
+                                auto z = corr (m, f0i, f1i, ft, srcHz);
+                                if (mb) z += (corr (*mb, bf0, bf1, bft, srcHz) - z) * mo;
+                                nsc[j] = mg * (z * sharedPhase[j] + std::sqrt (std::max (0.f, 1 - std::norm (z))) * unit);
+                            }
+                            nsc[M - j] = std::conj (nsc[j]);
                         }
                         sg::FFT::get (M).perform (nsc, true);
                         // shift the buffer and overlap-add (sine window: w^2 + w^2(shifted) = 1)
@@ -952,39 +1085,8 @@ struct Player
         }
         // transients: the original attack (pitched by rho) crossfaded over the rebuild
         const double posEnd = pos + advance * n;
-        if (st.transients > 0.0f)
-        {
-            // v29.34 the replay is placed to the sample, so that the attack sounds exactly when the playback reaches it (it
-            // used to start with the block, up to 64 samples off: a comb filter / click at every attack)
-            while (advance > 0.0 && nextOnset < (int) m.onsets.size())
-            {
-                const double rate = st.rho * m.sr / outSr, lead = 0.002 * outSr, tO = (m.onsets[(size_t) nextOnset] - pos) / advance;   // output samples to the attack
-                if (tO - lead >= n) break;
-                if (trPos >= 0.0 && std::abs (rate - advance) < 1e-3 * rate)
-                { trAge = std::min (trAge, (int) (0.001 * outSr)); trSynced = false; ++nextOnset; continue; }                     // same clock: the original just keeps running
-                if (tO < -0.01 * outSr) { ++nextOnset; continue; }                                                                // long past (it fell into another replay): a late replay would stutter
-                if (trPos >= 0.0) break;
-                trDelay = (int) std::max (0.0, std::ceil (tO - lead));
-                trPos = m.onsets[(size_t) nextOnset] - (tO - trDelay) * rate; trAge = 0; trSynced = false; ++nextOnset;
-                if (trPos < 0.0) { trDelay += (int) std::ceil (-trPos / rate); trPos = 0.0; }
-            }
-            if (trPos >= 0)
-            {
-                const int up = (int) (0.001 * outSr), hold = (int) (0.025 * outSr), down = (int) (0.012 * outSr);
-                for (int t = 0; t < n; ++t)
-                {
-                    if (trDelay > 0) { --trDelay; continue; }
-                    const float w = st.transients * (trAge < up ? (float) trAge / up : trAge < up + hold ? 1.0f : std::max (0.0f, 1.0f - (float) (trAge - up - hold) / down));
-                    const int i0 = (int) trPos; const float fr = (float) (trPos - i0);
-                    auto rd = [&] (const std::vector<float>& a) { return i0 >= 0 && i0 + 1 < m.length ? a[(size_t) i0] + (a[(size_t) i0 + 1] - a[(size_t) i0]) * fr : 0.0f; };
-                    outL[t] = outL[t] * (1.0f - w) + rd (m.audio[0]) * w;
-                    outR[t] = outR[t] * (1.0f - w) + rd (m.audio[1]) * w;
-                    trPos += st.rho * m.sr / outSr; ++trAge;
-                    if (trAge > up + hold + down) { trPos = -1; break; }
-                }
-            }
-        }
-        else if (nextOnset < (int) m.onsets.size() && m.onsets[(size_t) nextOnset] <= posEnd) ++nextOnset;
+        mixAttack (m.onsets, m.audio[0].data(), m.audio[1].data(), m.length, m.sr,
+                   pos, advance, st.rho, outSr, st.transients, 1.0f, outL, outR, n);
         pos = std::clamp (posEnd, 0.0, (double) m.length);
     }
 };

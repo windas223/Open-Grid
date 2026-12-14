@@ -25,14 +25,14 @@ static double f0At (const std::vector<float>& y, double t0)
     return std::abs (k1 - k2) * SR / N;
 }
 static double rms (const std::vector<float>& y, double a, double b) { double s = 0; for (size_t i = (size_t) (a * SR); i < (size_t) (b * SR); ++i) s += y[i] * y[i]; return std::sqrt (s / ((b - a) * SR)); }
-template <class Setup> static std::vector<float> run (const char* type, int note, double secs, Setup&& setup)
+template <class Setup> static std::vector<float> run (const char* type, int note, double secs, Setup&& setup, std::vector<float>* right = nullptr)
 {
     Engine e (1); e.prepare (SR, 256); Patch p;
     auto* n = p.add (type, 0, 0); const int o = p.add ("audio_out", 200, 0)->id; p.connect (n->id, 0, o, 0);
     setup (n->node.get()); e.rebuild (p);
     std::vector<float> L (256), R (256), Z (256, 0.0f), y; float* oo[2] { L.data(), R.data() }; const float* in[2] { Z.data(), Z.data() };
     for (int b = 0; b < (int) (secs * SR / 256); ++b)
-    { MidiEv on { 0, 0x90, (uint8_t) note, 100 }; const MidiEv* ev = b == 0 ? &on : nullptr; e.process (oo, 2, in, 2, in, 2, 256, ev, ev ? 1 : 0); y.insert (y.end(), L.begin(), L.end()); n->node->collectGarbage(); }
+    { MidiEv on { 0, 0x90, (uint8_t) note, 100 }; const MidiEv* ev = b == 0 ? &on : nullptr; e.process (oo, 2, in, 2, in, 2, 256, ev, ev ? 1 : 0); y.insert (y.end(), L.begin(), L.end()); if (right) right->insert (right->end(), R.begin(), R.end()); n->node->collectGarbage(); }
     return y;
 }
 int main()
@@ -66,6 +66,31 @@ int main()
     double mn = 1e9, mx = 0; for (double t = 0.1; t < 0.9; t += 0.1) { const double r = rms (fz, t, t + 0.1); mn = std::min (mn, r); mx = std::max (mx, r); }
     std::printf ("freeze: level range %.2f dB\n", 20 * std::log10 (mx / mn));
     check (20 * std::log10 (mx / mn) < 1.5, "freeze holds a steady sound");
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        std::vector<float> left (24000), right (24000), rendered;
+        for (int i = 0; i < 24000; ++i)
+        {
+            left[i] = 0.3f * std::sin (kTwoPi * 375 * i / SR);
+            right[i] = -left[i];
+        }
+        auto y = run ("resynth", 66, 0.35, [&] (Node* nd)
+        {
+            auto* r = dynamic_cast<ResynthNode*> (nd);
+            r->loadAudio (left, SR, "stereo", right);
+            r->setParam (ResynthNode::pMode, (float) mode);
+            r->setParam (ResynthNode::pNoise, 0);
+            r->setParam (ResynthNode::pStereo, 0);
+        }, &rendered);
+        double energy = 0, sum = 0;
+        for (size_t i = y.size() / 2; i < y.size(); ++i)
+        {
+            energy += y[i] * y[i] + rendered[i] * rendered[i];
+            sum += (y[i] + rendered[i]) * (y[i] + rendered[i]);
+        }
+        std::printf ("Resynth %d energy %.6f summed ratio %.8f\n", mode, energy, sum / (energy + 1e-20));
+        check (energy > 0.01 && sum < 0.01 * energy, "Resynth preserves opposite polarity");
+    }
     // Resynth, Mode = OG Model: plays, re-pitched by the key
     for (int note : { 57, 69 })
     {

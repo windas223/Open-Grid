@@ -51,6 +51,7 @@ struct Band
     int D = 1;                // source samples per baseband sample
     int L = 0;                // baseband length
     int64_t offset = 0;       // into Analysis::z
+    bool sideReference = false;  // fixed per band to avoid phase flips during playback
     int64_t shOffset = -1;    // v29.9: into Analysis::zS (percussion-sharpened copy), -1 = not reshaped
 };
 

@@ -1,3 +1,4 @@
+#include "SGStereoSource.h"
 // =============================================================================
 //  Spectra Grid - Resynth X (v16.9), see SGResynthX.h. Original implementation.
 // =============================================================================
@@ -79,11 +80,14 @@ float estimateF0 (const std::vector<std::pair<float, float>>& pk)   // (freq, am
 } // namespace
 
 //==============================================================================
-std::unique_ptr<Model> analyzeAudio (std::vector<float> mono, float sr, const std::string& name, const std::atomic<bool>* cancel)
+std::unique_ptr<Model> analyzeAudio (std::vector<float> mono, float sr, const std::string& name, const std::atomic<bool>* cancel, std::vector<float> right)
 {
     auto m = std::make_unique<Model>();
     m->name = name; m->sampleRate = sr;
     if (mono.size() > (size_t) (sr * 30.0f)) mono.resize ((size_t) (sr * 30.0f));
+    if (right.size() > mono.size()) right.resize (mono.size());
+    (void) hq::Kernel::get();
+    sgstereo::prepare (mono, right, m->left, m->right);
     // 8192-point analysis (5.9 Hz bins at 48 kHz; 16384 above 64 kHz) tracks up to K=1200 simultaneous peaks.
     // 16x overlap keeps ~94 frames a second; attacks the long window smears are replayed by the transient layer.
     const int N = sr > 64000.0f ? 16384 : 8192, hop = N / 16, bins = N / 2 + 1;
@@ -152,7 +156,8 @@ std::unique_ptr<Model> analyzeAudio (std::vector<float> mono, float sr, const st
         if (useDdm) { fft.perform (bufD.data(), false); for (int q = 0; q < Q - 1; ++q) fft.perform (bufQ.data() + (size_t) q * (size_t) N, false); }
         float* mag = &mags[(size_t) f * (size_t) bins];
         float fmax = 0;
-        for (int k = 0; k < bins; ++k) { mag[k] = std::abs (buf[(size_t) k]); lg[(size_t) k] = std::log (mag[k] + 1.0e-12f); fmax = std::max (fmax, mag[k]); }
+        m->fieldStereo.measure (f, F, start, N, sr, win.data(), m->left, m->right, mag, 1.0f);
+        for (int k = 0; k < bins; ++k) { if (! m->fieldStereo.active()) mag[k] = std::abs (buf[(size_t) k]); lg[(size_t) k] = std::log (mag[k] + 1.0e-12f); fmax = std::max (fmax, mag[k]); }
         for (int s = 0; s < S; ++s)
         {
             float mm = 0;
@@ -559,7 +564,7 @@ std::unique_ptr<Model> analyzeAudio (std::vector<float> mono, float sr, const st
                 if (of - last >= gap || last < 0)
                 {
                     m->onsetFrame.push_back (of);
-                    m->onsetSample.push_back (std::max (0, att - (int) (0.002f * sr)));
+                    m->onsetSample.push_back (att);
                     last = of;
                 }
             }
@@ -1036,10 +1041,10 @@ void ResynthXNode::runTraining (std::shared_ptr<rx::Model> a, std::shared_ptr<rx
     // v29.30 the shared OG Model (cached per audio content): Synthesis = OG Model plays it
     std::shared_ptr<const ogmodel::Model> og, ogB;
     if (b != nullptr && ! b->fromImage && b->mono.size() > 64)
-        ogB = ogmodel::get (b->mono.data(), b->mono.data(), (int) b->mono.size(), b->sampleRate);   // v29.34 for Morph "Partials (glide)"
+        ogB = ogmodel::get (b->channel (0), b->channel (1), (int) b->mono.size(), b->sampleRate);   // v29.34 for Morph "Partials (glide)"
     if (a != nullptr && ! a->fromImage && a->mono.size() > 64)
     {
-        og = ogmodel::get (a->mono.data(), a->mono.data(), (int) a->mono.size(), a->sampleRate);
+        og = ogmodel::get (a->channel (0), a->channel (1), (int) a->mono.size(), a->sampleRate);
         std::lock_guard<std::mutex> g (lock);
         if (ready != nullptr) { ready->og = og; ready->ogB = ogB; }
         else ready = std::make_unique<Bundle> (Bundle { a, b, nullptr, og, ogB });
@@ -1075,25 +1080,25 @@ void ResynthXNode::runTraining (std::shared_ptr<rx::Model> a, std::shared_ptr<rx
     stageV.store (0);
 }
 
-void ResynthXNode::loadAudio (std::vector<float> mono, float sampleRate, const std::string& name)
+void ResynthXNode::loadAudio (std::vector<float> mono, float sampleRate, const std::string& name, std::vector<float> right)
 {
     demoPending = false;
     savedNet.clear();
-    startJob ([this, mono = std::move (mono), sampleRate, name] () mutable
+    startJob ([this, mono = std::move (mono), right = std::move (right), sampleRate, name] () mutable
     {
-        auto a = rx::analyzeAudio (std::move (mono), sampleRate, name, &cancel);
+        auto a = rx::analyzeAudio (std::move (mono), sampleRate, name, &cancel, std::move (right));
         if (a == nullptr) return;
         runTraining (std::shared_ptr<rx::Model> (std::move (a)), std::const_pointer_cast<rx::Model> (modelB()), nullptr);
     });
 }
 
-void ResynthXNode::loadAudioB (std::vector<float> mono, float sampleRate, const std::string& name)
+void ResynthXNode::loadAudioB (std::vector<float> mono, float sampleRate, const std::string& name, std::vector<float> right)
 {
     demoPending = false;
     savedNet.clear();
-    startJob ([this, mono = std::move (mono), sampleRate, name] () mutable
+    startJob ([this, mono = std::move (mono), right = std::move (right), sampleRate, name] () mutable
     {
-        auto b = rx::analyzeAudio (std::move (mono), sampleRate, name, &cancel);
+        auto b = rx::analyzeAudio (std::move (mono), sampleRate, name, &cancel, std::move (right));
         if (b == nullptr) return;
         runTraining (std::const_pointer_cast<rx::Model> (modelA()), std::shared_ptr<rx::Model> (std::move (b)), nullptr);
     });
@@ -1162,7 +1167,8 @@ static void saveSource (ExtraData& d, const rx::Model& m, const std::string& pre
     }
     else
     {
-        d.arrays[pre + "mono"] = m.mono;
+        d.arrays[pre + "mono"] = m.left.empty() ? m.mono : m.left;
+        if (! m.right.empty()) d.arrays[pre + "right"] = m.right;
         d.arrays[pre + "sr"] = { m.sampleRate };
     }
 }
@@ -1180,7 +1186,8 @@ static std::shared_ptr<rx::Model> loadSource (const ExtraData& d, const std::str
     }
     auto mono = d.arrays.find (pre + "mono"), sr = d.arrays.find (pre + "sr");
     if (mono == d.arrays.end() || mono->second.empty()) return nullptr;
-    auto m = rx::analyzeAudio (mono->second, sr != d.arrays.end() && ! sr->second.empty() ? sr->second[0] : 48000.0f, name, cancel);
+    auto right = d.arrays.find (pre + "right");
+    auto m = rx::analyzeAudio (mono->second, sr != d.arrays.end() && ! sr->second.empty() ? sr->second[0] : 48000.0f, name, cancel, right == d.arrays.end() ? std::vector<float>() : right->second);
     return m ? std::shared_ptr<rx::Model> (std::move (m)) : nullptr;
 }
 
@@ -1279,12 +1286,8 @@ void ResynthXNode::noteOn (int v, const VoiceInfo&)
     s.dir = 1; s.active = true; s.fieldT = 0;
     if (v >= 0 && v < (int) ogPrev.size()) ogPrev[(size_t) v] = -1.0;   // v29.30 the OG player restarts
     if (v >= 0 && v < (int) ogZone.size()) ogZone[(size_t) v] = -1;
-    s.tSample = -1; s.nextOnset = 0;
-    if (B && B->a)
-    {
-        const auto& on = B->a->onsetFrame;
-        while (s.nextOnset < (int) on.size() && (double) on[(size_t) s.nextOnset] < s.pos - 2.0) ++s.nextOnset;
-    }
+    s.attacks = {};
+    s.attackEnd = -1.0;
 }
 
 // v29.18: B's frame for A's frame. Align Attacks: piecewise-linear between the two sounds' detected attacks (n-th attack of A
@@ -1406,7 +1409,7 @@ void ResynthXNode::process (const Ctx& c, const float* const* in, float* const* 
     else if (mode == 1)
     {
         v.pos += adv;
-        if (v.pos >= le) { v.pos -= (le - ls); v.nextOnset = 0; }
+        if (v.pos >= le) { v.pos -= (le - ls); v.attackEnd = -1.0; }
         if (v.pos < ls && adv < 0) { v.pos += (le - ls); }
     }
     else
@@ -1643,8 +1646,6 @@ void ResynthXNode::process (const Ctx& c, const float* const* in, float* const* 
     const float uniG = 1.0f / std::sqrt ((float) U);
     const float nyq = 0.45f * c.sr;
     const float transLvl = p (pTrans) * asp.trans;
-    float duck = 1.0f;
-    if (v.tSample >= 0 && transLvl > 0.0f) duck = 1.0f - 0.75f * std::min (1.0f, transLvl) * (1.0f - (float) v.tLen / (0.05f * c.sr));
     // v29.18 partial field and unison detune settings
     pfield::Field field;
     {
@@ -1662,6 +1663,8 @@ void ResynthXNode::process (const Ctx& c, const float* const* in, float* const* 
     const bool hasBw = (int) A.bw.size() == F * rx::K;
     const float* BW0 = hasBw ? &A.bw[(size_t) i0 * rx::K] : nullptr; const float* BW1 = hasBw ? &A.bw[(size_t) i1 * rx::K] : nullptr;
     const float noisiness = p (pNoise);                                      // v30: scales every partial's bandwidth
+    const bool spatial = A.fieldStereo.active() || (B.b && B.b->fieldStereo.active() && morph > 0);
+    const int stereoB = spatial && B.b ? std::clamp ((int) bFrameFor (A, *B.b, pos, pi (pAlign) == 1), 0, B.b->frames - 1) : 0;
     const float* PN0 = A.pan.empty() ? nullptr : &A.pan[(size_t) i0 * rx::K];
     const uint16_t* RK0 = &A.rank[(size_t) i0 * rx::K]; const uint16_t* RK1 = &A.rank[(size_t) i1 * rx::K];
     const float* AMx = nullptr; const float* FRx = nullptr;
@@ -1677,6 +1680,7 @@ void ResynthXNode::process (const Ctx& c, const float* const* in, float* const* 
     static thread_local std::array<uint32_t, cap> gs {};
     static thread_local std::array<int, cap> hk {}, hu {};
     static thread_local std::array<float, cap> hzr {}, hzi {}, hwr {}, hwi {}, haL {}, haR {}, hdL {}, hdR {};
+    static thread_local std::array<float, cap> gCos {}, gSin {}, hCos {}, hSin {};
     int mN = 0;                                                              // noisy (bandwidth-enhanced) oscillators
     float harmonicAmp[rx::K] {}, harmonicNoise[rx::K] {};
     float harmonicPan[rx::K] {}, harmonicPanWeight[rx::K] {};
@@ -1737,7 +1741,7 @@ void ResynthXNode::process (const Ctx& c, const float* const* in, float* const* 
             if (BW0 != nullptr) bwk = a0 <= 0.0f ? BW1[k] : (a1 <= 0.0f ? BW0[k] : rx::lerp (BW0[k], BW1[k], ft));
         }
         if (air) bwk = 1.0f;
-        float target = ended ? 0.0f : a * level * duck;
+        float target = ended ? 0.0f : a * level;
         float fout = 0.0f, hNum = (float) (k + 1);
         if (target > 0.0f && fs > 0.0f)
         {
@@ -1754,7 +1758,7 @@ void ResynthXNode::process (const Ctx& c, const float* const* in, float* const* 
             {
                 const int h = std::clamp ((int) std::lround (hNum), 1, rx::K);
                 const float ba = bAmp[(size_t) h - 1];
-                if (! harmonicEngine) target += (ba * level * duck - target) * morph;     // (the harmonic engine blended its slots)
+                if (! harmonicEngine) target += (ba * level - target) * morph;     // (the harmonic engine blended its slots)
                 if (ba > 0.0f) fsrc = std::exp (rx::lerp (std::log (fsrc), std::log (bRat[(size_t) h - 1] * harmonicBase), morph));
             }
             fout = fsrc * ratio * trackRatio * pitchMul;
@@ -1796,7 +1800,12 @@ void ResynthXNode::process (const Ctx& c, const float* const* in, float* const* 
                 if (v.seed[u][k] == 0) v.seed[u][k] = 0x9e3779b9u ^ (uint32_t) (k * 7919 + u * 104729 + 1);
             }
         }
-        const float sourcePan = harmonicEngine ? harmonicPan[k] : (PN0 ? PN0[k] : 0.0f);
+        sgstereo::Image image;
+        if (spatial) image = A.fieldStereo.at (i0, fs).blend (A.fieldStereo.at (i1, fs), ft);
+        if (spatial && B.b && morph > 0) image = image.blend (B.b->fieldStereo.at (stereoB, fs), morph);
+        const float phaseCos = spatial ? std::cos (image.phase) : 1.f;
+        const float phaseSin = spatial ? std::sin (image.phase) : 0.f;
+        const float sourcePan = image.pan + (harmonicEngine ? harmonicPan[k] : (PN0 ? PN0[k] : 0.0f));
         const float basePan = clampf (sourcePan + (U == 1 ? ((k & 1) ? 0.5f : -0.5f) * stereo : 0.0f), -1.0f, 1.0f);
         bool any = false;
         for (int u = 0; u < U; ++u)
@@ -1830,6 +1839,7 @@ void ResynthXNode::process (const Ctx& c, const float* const* in, float* const* 
                 const double gain = (double) cc * cc * cc * cc * (1.0 + (double) aa * aa) / std::pow (1.0 - (double) aa * aa, 3.0);
                 gc[q] = cc; gg[q] = (float) (1.0 / std::sqrt (std::max (1.0e-12, gain / 3.0))) * 4.656613e-10f;   // includes int32 -> -1..1
                 g1[q] = v.n1[u][k]; g2[q] = v.n2[u][k]; gs[q] = v.seed[u][k];
+                if (spatial) { hCos[q] = phaseCos; hSin[q] = phaseSin; }
                 hk[q] = k; hu[q] = u;
                 v.bL[u][k] = nLe; v.bR[u][k] = nRe;
                 ++mN;
@@ -1840,6 +1850,7 @@ void ResynthXNode::process (const Ctx& c, const float* const* in, float* const* 
                 gwr[(size_t) m] = std::cos (w); gwi[(size_t) m] = std::sin (w);
                 gaL[(size_t) m] = v.aL[u][k]; gaR[(size_t) m] = v.aR[u][k];
                 gdL[(size_t) m] = (tL - v.aL[u][k]) * inv; gdR[(size_t) m] = (tR - v.aR[u][k]) * inv;
+                if (spatial) { gCos[m] = phaseCos; gSin[m] = phaseSin; }
                 gk[(size_t) m] = k; gu[(size_t) m] = u;
                 ++m;
             }
@@ -1851,107 +1862,103 @@ void ResynthXNode::process (const Ctx& c, const float* const* in, float* const* 
     // padding to a multiple of 8 (silent lanes)
     const int m8 = (m + 7) & ~7;
     for (int j = m; j < m8; ++j) { gzr[(size_t) j] = 1.0f; gzi[(size_t) j] = 0.0f; gwr[(size_t) j] = 1.0f; gwi[(size_t) j] = 0.0f; gaL[(size_t) j] = gaR[(size_t) j] = gdL[(size_t) j] = gdR[(size_t) j] = 0.0f; }
-    for (int c8 = 0; c8 < m8; c8 += 8)
+    // Dispatch once per voice so the mono SIMD loops carry no spatial branches.
+    auto renderBanks = [&] (auto stereoTag)
     {
-        alignas (32) float zr[8], zi[8], wr[8], wi[8], aL[8], aR[8], dL[8], dR[8];
-        for (int j = 0; j < 8; ++j)
+        constexpr bool useRotation = decltype (stereoTag)::value;
+        for (int c8 = 0; c8 < m8; c8 += 8)
         {
-            zr[j] = gzr[(size_t) (c8 + j)]; zi[j] = gzi[(size_t) (c8 + j)]; wr[j] = gwr[(size_t) (c8 + j)]; wi[j] = gwi[(size_t) (c8 + j)];
-            aL[j] = gaL[(size_t) (c8 + j)]; aR[j] = gaR[(size_t) (c8 + j)]; dL[j] = gdL[(size_t) (c8 + j)]; dR[j] = gdR[(size_t) (c8 + j)];
-        }
-        for (int i = 0; i < n; ++i)
-        {
-            alignas (32) float sL[8], sR[8];
+            alignas (32) float zr[8], zi[8], wr[8], wi[8], aL[8], aR[8], dL[8], dR[8];
             for (int j = 0; j < 8; ++j)
             {
-                const float nr = zr[j] * wr[j] - zi[j] * wi[j];
-                zi[j] = zr[j] * wi[j] + zi[j] * wr[j]; zr[j] = nr;
-                aL[j] += dL[j]; aR[j] += dR[j];
-                sL[j] = aL[j] * zi[j]; sR[j] = aR[j] * zi[j];
+                zr[j] = gzr[(size_t) (c8 + j)]; zi[j] = gzi[(size_t) (c8 + j)]; wr[j] = gwr[(size_t) (c8 + j)]; wi[j] = gwi[(size_t) (c8 + j)];
+                aL[j] = gaL[(size_t) (c8 + j)]; aR[j] = gaR[(size_t) (c8 + j)]; dL[j] = gdL[(size_t) (c8 + j)]; dR[j] = gdR[(size_t) (c8 + j)];
             }
-            outL[i] += ((sL[0] + sL[1]) + (sL[2] + sL[3])) + ((sL[4] + sL[5]) + (sL[6] + sL[7]));
-            outR[i] += ((sR[0] + sR[1]) + (sR[2] + sR[3])) + ((sR[4] + sR[5]) + (sR[6] + sR[7]));
+            for (int i = 0; i < n; ++i)
+            {
+                alignas (32) float sL[8], sR[8];
+                for (int j = 0; j < 8; ++j)
+                {
+                    const float nr = zr[j] * wr[j] - zi[j] * wi[j];
+                    zi[j] = zr[j] * wi[j] + zi[j] * wr[j]; zr[j] = nr;
+                    aL[j] += dL[j]; aR[j] += dR[j];
+                    sL[j] = aL[j] * zi[j]; sR[j] = aR[j] * (useRotation ? zi[j] * gCos[c8+j] + zr[j] * gSin[c8+j] : zi[j]);
+                }
+                outL[i] += ((sL[0] + sL[1]) + (sL[2] + sL[3])) + ((sL[4] + sL[5]) + (sL[6] + sL[7]));
+                outR[i] += ((sR[0] + sR[1]) + (sR[2] + sR[3])) + ((sR[4] + sR[5]) + (sR[6] + sR[7]));
+            }
+            for (int j = 0; j < 8 && c8 + j < m; ++j)
+            {
+                const float mg = 1.5f - 0.5f * (zr[j] * zr[j] + zi[j] * zi[j]);
+                v.zr[gu[(size_t) (c8 + j)]][gk[(size_t) (c8 + j)]] = zr[j] * mg;
+                v.zi[gu[(size_t) (c8 + j)]][gk[(size_t) (c8 + j)]] = zi[j] * mg;
+            }
         }
-        for (int j = 0; j < 8 && c8 + j < m; ++j)
+        // bandwidth-enhanced oscillators: y = zi * (a + b * z), z = 2-pole low-passed white noise (unit variance)
+        const int n8 = (mN + 7) & ~7;
+        for (int j = mN; j < n8; ++j)
         {
-            const float mg = 1.5f - 0.5f * (zr[j] * zr[j] + zi[j] * zi[j]);
-            v.zr[gu[(size_t) (c8 + j)]][gk[(size_t) (c8 + j)]] = zr[j] * mg;
-            v.zi[gu[(size_t) (c8 + j)]][gk[(size_t) (c8 + j)]] = zi[j] * mg;
+            hzr[(size_t) j] = 1.0f; hzi[(size_t) j] = 0.0f; hwr[(size_t) j] = 1.0f; hwi[(size_t) j] = 0.0f;
+            haL[(size_t) j] = haR[(size_t) j] = hdL[(size_t) j] = hdR[(size_t) j] = 0.0f;
+            gbL[(size_t) j] = gbR[(size_t) j] = geL[(size_t) j] = geR[(size_t) j] = 0.0f; gc[(size_t) j] = 0.5f; gg[(size_t) j] = 0.0f;
+            g1[(size_t) j] = g2[(size_t) j] = 0.0f; gs[(size_t) j] = 1u;
         }
-    }
-    // bandwidth-enhanced oscillators: y = zi * (a + b * z), z = 2-pole low-passed white noise (unit variance)
-    const int n8 = (mN + 7) & ~7;
-    for (int j = mN; j < n8; ++j)
-    {
-        hzr[(size_t) j] = 1.0f; hzi[(size_t) j] = 0.0f; hwr[(size_t) j] = 1.0f; hwi[(size_t) j] = 0.0f;
-        haL[(size_t) j] = haR[(size_t) j] = hdL[(size_t) j] = hdR[(size_t) j] = 0.0f;
-        gbL[(size_t) j] = gbR[(size_t) j] = geL[(size_t) j] = geR[(size_t) j] = 0.0f; gc[(size_t) j] = 0.5f; gg[(size_t) j] = 0.0f;
-        g1[(size_t) j] = g2[(size_t) j] = 0.0f; gs[(size_t) j] = 1u;
-    }
-    for (int c8 = 0; c8 < n8; c8 += 8)
-    {
-        alignas (32) float zr[8], zi[8], wr[8], wi[8], aL[8], aR[8], dL[8], dR[8], bL[8], bR[8], eL[8], eR[8], cf[8], gn[8], s1[8], s2[8];
-        alignas (32) uint32_t sd[8];
-        for (int j = 0; j < 8; ++j)
+        for (int c8 = 0; c8 < n8; c8 += 8)
         {
-            const size_t q = (size_t) (c8 + j);
-            zr[j] = hzr[q]; zi[j] = hzi[q]; wr[j] = hwr[q]; wi[j] = hwi[q]; aL[j] = haL[q]; aR[j] = haR[q]; dL[j] = hdL[q]; dR[j] = hdR[q];
-            bL[j] = gbL[q]; bR[j] = gbR[q]; eL[j] = geL[q]; eR[j] = geR[q]; cf[j] = gc[q]; gn[j] = gg[q]; s1[j] = g1[q]; s2[j] = g2[q]; sd[j] = gs[q];
-        }
-        for (int i = 0; i < n; ++i)
-        {
-            alignas (32) float sL[8], sR[8];
+            alignas (32) float zr[8], zi[8], wr[8], wi[8], aL[8], aR[8], dL[8], dR[8], bL[8], bR[8], eL[8], eR[8], cf[8], gn[8], s1[8], s2[8];
+            alignas (32) uint32_t sd[8];
             for (int j = 0; j < 8; ++j)
             {
-                sd[j] ^= sd[j] << 13; sd[j] ^= sd[j] >> 17; sd[j] ^= sd[j] << 5;
-                const float wn = (float) (int32_t) sd[j];
-                s1[j] += cf[j] * (wn - s1[j]); s2[j] += cf[j] * (s1[j] - s2[j]);
-                const float z = s2[j] * gn[j];
-                const float nr = zr[j] * wr[j] - zi[j] * wi[j];
-                zi[j] = zr[j] * wi[j] + zi[j] * wr[j]; zr[j] = nr;
-                aL[j] += dL[j]; aR[j] += dR[j]; bL[j] += eL[j]; bR[j] += eR[j];
-                sL[j] = (aL[j] + bL[j] * z) * zi[j]; sR[j] = (aR[j] + bR[j] * z) * zi[j];
+                const size_t q = (size_t) (c8 + j);
+                zr[j] = hzr[q]; zi[j] = hzi[q]; wr[j] = hwr[q]; wi[j] = hwi[q]; aL[j] = haL[q]; aR[j] = haR[q]; dL[j] = hdL[q]; dR[j] = hdR[q];
+                bL[j] = gbL[q]; bR[j] = gbR[q]; eL[j] = geL[q]; eR[j] = geR[q]; cf[j] = gc[q]; gn[j] = gg[q]; s1[j] = g1[q]; s2[j] = g2[q]; sd[j] = gs[q];
             }
-            outL[i] += ((sL[0] + sL[1]) + (sL[2] + sL[3])) + ((sL[4] + sL[5]) + (sL[6] + sL[7]));
-            outR[i] += ((sR[0] + sR[1]) + (sR[2] + sR[3])) + ((sR[4] + sR[5]) + (sR[6] + sR[7]));
+            for (int i = 0; i < n; ++i)
+            {
+                alignas (32) float sL[8], sR[8];
+                for (int j = 0; j < 8; ++j)
+                {
+                    sd[j] ^= sd[j] << 13; sd[j] ^= sd[j] >> 17; sd[j] ^= sd[j] << 5;
+                    const float wn = (float) (int32_t) sd[j];
+                    s1[j] += cf[j] * (wn - s1[j]); s2[j] += cf[j] * (s1[j] - s2[j]);
+                    const float z = s2[j] * gn[j];
+                    const float nr = zr[j] * wr[j] - zi[j] * wi[j];
+                    zi[j] = zr[j] * wi[j] + zi[j] * wr[j]; zr[j] = nr;
+                    aL[j] += dL[j]; aR[j] += dR[j]; bL[j] += eL[j]; bR[j] += eR[j];
+                    sL[j] = (aL[j] + bL[j] * z) * zi[j]; sR[j] = (aR[j] + bR[j] * z) * (useRotation ? zi[j] * hCos[c8+j] + zr[j] * hSin[c8+j] : zi[j]);
+                }
+                outL[i] += ((sL[0] + sL[1]) + (sL[2] + sL[3])) + ((sL[4] + sL[5]) + (sL[6] + sL[7]));
+                outR[i] += ((sR[0] + sR[1]) + (sR[2] + sR[3])) + ((sR[4] + sR[5]) + (sR[6] + sR[7]));
+            }
+            for (int j = 0; j < 8 && c8 + j < mN; ++j)
+            {
+                const size_t q = (size_t) (c8 + j);
+                const float mg = 1.5f - 0.5f * (zr[j] * zr[j] + zi[j] * zi[j]);
+                v.zr[hu[q]][hk[q]] = zr[j] * mg; v.zi[hu[q]][hk[q]] = zi[j] * mg;
+                v.n1[hu[q]][hk[q]] = s1[j]; v.n2[hu[q]][hk[q]] = s2[j]; v.seed[hu[q]][hk[q]] = sd[j];
+            }
         }
-        for (int j = 0; j < 8 && c8 + j < mN; ++j)
-        {
-            const size_t q = (size_t) (c8 + j);
-            const float mg = 1.5f - 0.5f * (zr[j] * zr[j] + zi[j] * zi[j]);
-            v.zr[hu[q]][hk[q]] = zr[j] * mg; v.zi[hu[q]][hk[q]] = zi[j] * mg;
-            v.n1[hu[q]][hk[q]] = s1[j]; v.n2[hu[q]][hk[q]] = s2[j]; v.seed[hu[q]][hk[q]] = sd[j];
-        }
-    }
+    };
+    if (spatial) renderBanks (std::true_type {});
+    else renderBanks (std::false_type {});
     activePartials.store (m + mN, std::memory_order_relaxed);
     // ---- transients: the original attacks, replayed when the playhead passes them
-    if (transLvl > 0.0f && ! A.mono.empty() && ! A.onsetFrame.empty())
+    if (mode != 3 && speed > 0 && v.pos >= prevPos && transLvl > 0 && ! A.onsetSample.empty())
     {
-        const bool forward = mode != 3 && speed > 0.0;
-        while (v.nextOnset < (int) A.onsetFrame.size() && (double) A.onsetFrame[(size_t) v.nextOnset] < prevPos - 1.0) ++v.nextOnset;
-        if (forward && v.nextOnset < (int) A.onsetFrame.size() && (double) A.onsetFrame[(size_t) v.nextOnset] <= v.pos + 0.5
-            && (double) A.onsetFrame[(size_t) v.nextOnset] >= prevPos - 1.0)
+        const double start = prevPos * A.sampleRate / A.frameRate;
+        const double step = speed * A.sampleRate / c.sr;
+        if (v.attackEnd < 0 || std::abs (start - v.attackEnd) > 0.5)
         {
-            v.tSample = A.onsetSample[(size_t) v.nextOnset]; v.tLen = 0;
-            ++v.nextOnset;
+            v.attacks = {};
+            v.attacks.nextOnset = (int) (std::lower_bound (A.onsetSample.begin(), A.onsetSample.end(), start - 0.5)
+                                          - A.onsetSample.begin());
         }
-        if (v.tSample >= 0)
-        {
-            const int total = (int) (0.05f * c.sr), fadeIn = std::max (1, (int) (0.001f * c.sr)), fadeOut = (int) (0.02f * c.sr);
-            const float g = transLvl * level;
-            for (int i = 0; i < n && v.tLen < total; ++i, ++v.tLen)
-            {
-                const int si = v.tSample + v.tLen;
-                if (si >= (int) A.mono.size()) { v.tLen = total; break; }
-                float w = 1.0f;
-                if (v.tLen < fadeIn) w = (float) v.tLen / (float) fadeIn;
-                else if (v.tLen > total - fadeOut) w = (float) (total - v.tLen) / (float) fadeOut;
-                const float x = A.mono[(size_t) si] * w * g;
-                outL[i] += x; outR[i] += x;
-            }
-            if (v.tLen >= total) v.tSample = -1;
-        }
+        v.attacks.mixAttack (A.onsetSample, A.channel (0), A.channel (1), (int) A.mono.size(),
+                             A.sampleRate, start, step, ratio * pitchMul * trackRatio, c.sr,
+                             transLvl, level, outL, outR, n);
+        v.attackEnd = start + step * n;
     }
+    else v.attackEnd = -1.0;
     for (int i = 0; i < n; ++i)
     {
         const float e = envBuf[i];

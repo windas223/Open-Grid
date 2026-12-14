@@ -111,40 +111,48 @@ struct Rig
                  const std::function<float (int64_t, int)>& modulation = {})
     {
         L.assign ((size_t) N, 0.0f); R.assign ((size_t) N, 0.0f);
-        for (int pos = 0; pos < N; pos += B)
+        // A host callback can be larger than the fixed-size buffers in a node.
+        // Match engine subdivision and report one timing per host callback.
+        for (int host = 0; host < N; host += B)
         {
-            const int nb = std::min (B, N - pos);
+            const int end = host + std::min (B, N - host);
             if (onBlock) onBlock (t);
-            for (int i = 0; i < nb; ++i)
+            double elapsedUs = 0;
+            for (int pos = host; pos < end; pos += kMaxBlock)
             {
-                const float s = x ? x (t + i) : 0.0f;
-                for (int p = 0; p < nIn; ++p)
+                const int nb = std::min (kMaxBlock, end - pos);
+                for (int i = 0; i < nb; ++i)
                 {
-                    const auto& ps = n->spec.ins[(size_t) p];
-                    float v = 0.0f;
-                    if (ps.def == DefSrc::NotePitch) v = vi.pitchEnd;
-                    else if (ps.def == DefSrc::NoteGate) v = vi.gate ? 1.0f : 0.0f;
-                    else if (ps.def == DefSrc::Velocity) v = vi.velocity;
-                    else if (ps.type == SigType::Mod && modulation) v = modulation (t + i, p);
-                    else if (ps.autoMod) v = 0.0f;
-                    else if (ps.type == SigType::Audio) v = s + (ps.param >= 0 && ps.mode == InMode::Add ? n->p (ps.param) : 0.0f);
-                    else if (ps.param >= 0) v = n->p (ps.param);       // unconnected knob-linked input = the knob (as in the engine)
-                    else v = ps.defValue;
-                    inBuf[(size_t) (p * 2) * B + (size_t) i] = v; inBuf[(size_t) (p * 2 + 1) * B + (size_t) i] = v;
+                    const float s = x ? x (t + i) : 0.0f;
+                    for (int p = 0; p < nIn; ++p)
+                    {
+                        const auto& ps = n->spec.ins[(size_t) p];
+                        float v = 0.0f;
+                        if (ps.def == DefSrc::NotePitch) v = vi.pitchEnd;
+                        else if (ps.def == DefSrc::NoteGate) v = vi.gate ? 1.0f : 0.0f;
+                        else if (ps.def == DefSrc::Velocity) v = vi.velocity;
+                        else if (ps.type == SigType::Mod && modulation) v = modulation (t + i, p);
+                        else if (ps.autoMod) v = 0.0f;
+                        else if (ps.type == SigType::Audio) v = s + (ps.param >= 0 && ps.mode == InMode::Add ? n->p (ps.param) : 0.0f);
+                        else if (ps.param >= 0) v = n->p (ps.param);       // unconnected knob-linked input = the knob (as in the engine)
+                        else v = ps.defValue;
+                        inBuf[(size_t) (p * 2) * B + (size_t) i] = v; inBuf[(size_t) (p * 2 + 1) * B + (size_t) i] = v;
+                    }
                 }
+                gi.ppq = (double) t / sr * 2.0;
+                n->blockStart (1.0f - std::exp (-(float) nb / (sr * 0.02f)), gi);   // the engine's 20 ms knob smoothing
+                Ctx c; c.n = nb; c.sr = sr; c.voice = voice; c.vi = &vi; c.gi = &gi; c.perVoice = ! n->spec.forceGlobal;
+                const auto begin = std::chrono::steady_clock::now();
+                n->process (c, ip.data(), op.data());
+                if (measure) {
+                    elapsedUs += std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - begin).count();
+                    for (int p = 0; p < nOut * 2; ++p) for (int i = 0; i < nb; ++i) if (! std::isfinite (op[(size_t)p][i])) ++invalid;
+                }
+                if (nOut > 0)
+                    for (int i = 0; i < nb; ++i) { L[(size_t) (pos + i)] = outBuf[(size_t) (outPort * 2) * B + (size_t) i]; R[(size_t) (pos + i)] = outBuf[(size_t) (outPort * 2 + 1) * B + (size_t) i]; }
+                t += nb;
             }
-            gi.ppq = (double) t / sr * 2.0;
-            n->blockStart (1.0f - std::exp (-(float) nb / (sr * 0.02f)), gi);   // the engine's 20 ms knob smoothing
-            Ctx c; c.n = nb; c.sr = sr; c.voice = voice; c.vi = &vi; c.gi = &gi; c.perVoice = ! n->spec.forceGlobal;
-            const auto begin = std::chrono::steady_clock::now();
-            n->process (c, ip.data(), op.data());
-            if (measure) {
-                blockUs.push_back (std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - begin).count());
-                for (int p = 0; p < nOut * 2; ++p) for (int i = 0; i < nb; ++i) if (! std::isfinite (op[(size_t)p][i])) ++invalid;
-            }
-            if (nOut > 0)
-                for (int i = 0; i < nb; ++i) { L[(size_t) (pos + i)] = outBuf[(size_t) (outPort * 2) * B + (size_t) i]; R[(size_t) (pos + i)] = outBuf[(size_t) (outPort * 2 + 1) * B + (size_t) i]; }
-            t += nb;
+            if (measure) blockUs.push_back (elapsedUs);
         }
     }
 };

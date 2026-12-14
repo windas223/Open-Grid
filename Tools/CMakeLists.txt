@@ -18,6 +18,8 @@ list(FILTER OG_CORE_SOURCES EXCLUDE REGEX "SGModulesV27\\.cpp$")   # compiled in
 list(FILTER OG_CORE_SOURCES EXCLUDE REGEX "SGModulesV33\\.cpp$")   # compiled inside SGEngine.cpp
 list(FILTER OG_CORE_SOURCES EXCLUDE REGEX "SGModulesV44\\.cpp$")   # compiled inside SGEngine.cpp
 list(FILTER OG_CORE_SOURCES EXCLUDE REGEX "SGModulesGraph\\.cpp$") # compiled inside SGEngine.cpp
+list(FILTER OG_CORE_SOURCES EXCLUDE REGEX "SGModulesMatrix10\\.cpp$") # compiled inside SGEngine.cpp
+list(FILTER OG_CORE_SOURCES EXCLUDE REGEX "SGMorphEngine\\.cpp$") # SGMorphEngineImpl.h in SGModulesSpectral.cpp
 list(FILTER OG_CORE_SOURCES EXCLUDE REGEX "SGResonator\\.cpp$")
 add_library(og_core STATIC ${OG_CORE_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/test_stub_resonator.cpp)
 target_include_directories(og_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../Source/Core)
@@ -43,10 +45,18 @@ foreach(src ${OG_TESTS})
   add_test(NAME ${name} COMMAND ${name})
   set_tests_properties(${name} PROPERTIES TIMEOUT 1800)
 endforeach()
+if(MSVC)
+  # The graph exploration test nests multiple large engine fixtures.
+  target_link_options(sg_test_dsp_lab PRIVATE /STACK:16777216)
+endif()
 set_tests_properties(sg_test_vulkan_research PROPERTIES SKIP_RETURN_CODE 77)
 # the stress test also runs a long version on demand: ctest -L long
 add_test(NAME sg_test_stress_long COMMAND sg_test_stress 3000)
-set_tests_properties(sg_test_stress_long PROPERTIES TIMEOUT 7200 LABELS long DISABLED $<NOT:$<BOOL:${OG_LONG_TESTS}>>)
+option(OG_LONG_TESTS "Run the extended stress test" OFF)
+set_tests_properties(sg_test_stress_long PROPERTIES TIMEOUT 7200 LABELS long)
+if(NOT OG_LONG_TESTS)
+  set_tests_properties(sg_test_stress_long PROPERTIES DISABLED TRUE)
+endif()
 
 add_executable(sg_bench ${CMAKE_CURRENT_SOURCE_DIR}/sg_bench.cpp)
 target_link_libraries(sg_bench PRIVATE og_core)

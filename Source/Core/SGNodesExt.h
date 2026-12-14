@@ -2,6 +2,7 @@
 //  Spectra Grid - v2 modules exposed to the UI: Sampler, Resynth, Spectral Filter
 // =============================================================================
 #pragma once
+#include "SGStereoSource.h"
 #include "SGHoldModel.h"
 #include "SGModel.h"
 #include "SGStretch.h"
@@ -208,12 +209,15 @@ struct ResynthData
     std::vector<float> spec;       // [frame * S + s]   normalized dB spectrogram for display
     std::shared_ptr<const ogmodel::Model> og;   // v29.30 the shared OG Model (Mode = OG Model)
     std::vector<float> pr, pa;     // [frame * P + slot] tracked sinusoidal partials: frequency ratio to root, amplitude
+    sgstereo::Field fieldStereo;
+    std::vector<float> left, right; // empty for mono and legacy patches
+    const float* channel (int ch) const { return left.empty() ? mono.data() : (ch ? right : left).data(); }
     std::vector<float> mono;       // source (for saving)
     std::string name;
     static float envFreq (int e) noexcept { return 30.0f * std::pow (600.0f, (float) e / (float) (E - 1)); }
     static float bandFreq (int b) noexcept { return 80.0f * std::pow (200.0f, (float) b / (float) (B - 1)); }
     static float specFreq (int s) noexcept { return 30.0f * std::pow (600.0f, (float) s / (float) (S - 1)); }
-    static std::unique_ptr<ResynthData> analyze (std::vector<float> mono, float sampleRate, const std::string& name);
+    static std::unique_ptr<ResynthData> analyze (std::vector<float> mono, float sampleRate, const std::string& name, std::vector<float> right = {});
 };
 
 class ResynthNode : public Node
@@ -227,8 +231,8 @@ public:
     void saveExtra (ExtraData&) const override;
     void loadExtra (const ExtraData&) override;
     // UI thread
-    void loadAudio (std::vector<float> mono, float sampleRate, const std::string& name);
-    void loadAudioB (std::vector<float> mono, float sampleRate, const std::string& name);   // morph target
+    void loadAudio (std::vector<float> mono, float sampleRate, const std::string& name, std::vector<float> right = {});
+    void loadAudioB (std::vector<float> mono, float sampleRate, const std::string& name, std::vector<float> right = {});   // morph target
     void clearB();
     const ResynthData* uiData() const { return uiShared.get(); }
     const ResynthData* uiDataB() const { return uiSharedB.get(); }
@@ -239,7 +243,10 @@ public:
 private:
     struct V
     {
-        DynamicSpectralVoice osc;
+        DynamicSpectralVoice osc, oscR;
+        float gainL[ResynthData::P] {}, gainR[ResynthData::P] {}, quad[ResynthData::P] {};
+        float incL[ResynthData::P] {}, incR[ResynthData::P] {}, incQ[ResynthData::P] {};
+        float noiseR[1024] {};
         double pos = 0;
         float prevGate = 0;
         int countdown = 0;

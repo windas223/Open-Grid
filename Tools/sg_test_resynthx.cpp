@@ -348,6 +348,49 @@ int main()
         const double secs = std::chrono::duration<double> (std::chrono::steady_clock::now() - c0).count();
         std::printf ("    8 voices x unison 2: %.1f %% of one core (2 s rendered in %.3f s)\n", secs / 2.0 * 100.0, secs);
     }
+    {
+        auto original = std::make_unique<Rig>();
+        auto& r = *original;
+        Sig l (24000), right (24000);
+        for (size_t i = 0; i < l.size(); ++i)
+        {
+            l[i] = 0.3f * std::sin (kTwoPi * 375.f * i / sr);
+            right[i] = -l[i];
+        }
+        r.node->loadAudio (l, sr, "anti", right);
+        CHECK (r.node->waitReady (60000), "stereo A analysed");
+        r.node->loadAudioB (right, sr, "anti B", l);
+        CHECK (r.node->waitReady (60000), "stereo B analysed");
+        ExtraData data; r.node->saveExtra (data);
+        auto clone = std::make_unique<Rig>();
+        auto& restored = *clone;
+        restored.node->loadExtra (data);
+        CHECK (restored.node->waitReady (60000), "stereo patch reload");
+        auto a = restored.node->modelA(), b = restored.node->modelB();
+        CHECK (a && b && a->left == l && a->right == right && b->left == right && b->right == l,
+               "both stereo slots round-trip exactly");
+        if (a)
+        {
+            for (int mode = 0; mode < 3; ++mode)
+            {
+                auto& node = *restored.node;
+                node.setParam (ResynthXNode::pSynthesis, (float) mode);
+                node.setParam (ResynthXNode::pNoise, 0);
+                node.setParam (ResynthXNode::pTrans, 0);
+                node.setParam (ResynthXNode::pStereo, 0);
+                Sig y;
+                const auto x = restored.play ((int) std::lround (a->rootPitch), 0.38f, &y);
+                double e = 0, sum = 0;
+                for (size_t i = x.size() / 2; i < x.size(); ++i)
+                {
+                    e += x[i] * x[i] + y[i] * y[i];
+                    sum += (x[i] + y[i]) * (x[i] + y[i]);
+                }
+                std::printf ("mode %d energy %.6f cancellation %.6f\n", mode, e, sum / (e + 1e-12));
+                CHECK (e > 0.01 && sum < 0.01 * e, "opposite polarity survives synthesis");
+            }
+        }
+    }
     std::printf ("total test time %.1f s\n", std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count());
     std::printf (fails ? "\n%d FAILED\n" : "\nALL PASS\n", fails);
     return fails;

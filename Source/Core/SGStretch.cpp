@@ -1,3 +1,4 @@
+#include "SGStereoSource.h"
 // =============================================================================
 //  Spectra Grid - SGStretch (see SGStretch.h for the method)
 // =============================================================================
@@ -154,6 +155,9 @@ SineAnalysis analyseSines (const float* L, const float* R, int len, float sr, in
     out.frames.resize ((size_t) F);
     out.flux.assign ((size_t) F, 0.0f);
     const bool stereo = R != nullptr;
+    // Use the same projection in DDM, envelope analysis and phase recovery.
+    // Complex channel ratios below still reference the original L/R bins.
+    const double sign = stereo ? sgstereo::projection (L, R, len) : 1.0;
     const double scale = sr / 48000.0;
     struct Res { int Nw; double lo, hi; };
     // v48: a 4th, longer window for the lowest octaves - dense chords and bass in complex loops need ~6 Hz resolution
@@ -188,7 +192,7 @@ SineAnalysis analyseSines (const float* L, const float* R, int len, float sr, in
         {
             const int n = c - NwS / 2 + i;
             if (n < 0 || n >= len) continue;
-            const double v = stereo ? 0.5 * ((double) L[n] + (double) R[n]) : (double) L[n];
+            const double v = stereo ? 0.5 * ((double) L[n] + sign * (double) R[n]) : (double) L[n];
             bufS[(size_t) ((i - NwS / 2 + NfS) % NfS)] = cd (v * wS[(size_t) i], 0.0);
         }
         planS.run (bufS.data(), false);
@@ -250,7 +254,7 @@ SineAnalysis analyseSines (const float* L, const float* R, int len, float sr, in
                 {
                     const int n = c - Nw / 2 + i;
                     if (n < 0 || n >= len) continue;
-                    const double x = stereo ? 0.5 * ((double) L[n] + (double) R[n]) : (double) L[n]; const size_t dst = (size_t) ((i - Nw / 2 + Nf) % Nf);
+                    const double x = stereo ? 0.5 * ((double) L[n] + sign * (double) R[n]) : (double) L[n]; const size_t dst = (size_t) ((i - Nw / 2 + Nf) % Nf);
                     bufD[dst] = cd (x * wD[(size_t) i], 0.0); bufT[dst] = cd (x * wT[(size_t) i], 0.0);
                 }
                 plan.run (bufD.data(), false); plan.run (bufT.data(), false);
@@ -258,7 +262,7 @@ SineAnalysis analyseSines (const float* L, const float* R, int len, float sr, in
             for (int bb = 0; bb <= Nf / 2; ++bb)
             {
                 const cd y = buf[(size_t) bb], ym = std::conj (buf[(size_t) ((Nf - bb) % Nf)]);
-                if (stereo) { XL[(size_t) bb] = 0.5 * (y + ym); XR[(size_t) bb] = cd (0, -0.5) * (y - ym); XM[(size_t) bb] = 0.5 * (XL[(size_t) bb] + XR[(size_t) bb]); }
+                if (stereo) { XL[(size_t) bb] = 0.5 * (y + ym); XR[(size_t) bb] = cd (0, -0.5) * (y - ym); XM[(size_t) bb] = 0.5 * (XL[(size_t) bb] + sign * XR[(size_t) bb]); }
                 else XL[(size_t) bb] = XR[(size_t) bb] = XM[(size_t) bb] = y;
                 mdb[(size_t) bb] = (float) (20.0 * std::log10 (std::abs (XM[(size_t) bb]) + 1e-12));
             }
@@ -275,7 +279,8 @@ SineAnalysis analyseSines (const float* L, const float* R, int len, float sr, in
                     bandE.assign ((size_t) numErb, 0.0);
                 }
                 std::fill (bandE.begin(), bandE.end(), 0.0);
-                for (int bb = 1; bb < Nf / 2; ++bb) bandE[(size_t) erbBand[(size_t) bb]] += std::norm (XM[(size_t) bb]);
+                for (int bb = 1; bb < Nf / 2; ++bb) bandE[(size_t) erbBand[(size_t) bb]] += stereo
+                    ? 0.5 * (std::norm (XL[bb]) + std::norm (XR[bb])) : std::norm (XM[bb]);
                 double fl = 0;
                 const double ref = (double) wsum * wsum * 1e-8;
                 for (int e = 1; e < numErb; ++e)
@@ -1225,7 +1230,23 @@ void filterbank (Analysis& a, const float* const* chans, int len, const std::ato
         }
     }
     float pk = 0;
-    for (size_t i = 0; i < a.z[0].size(); ++i) pk = std::max (pk, std::abs (a.z[0][i] + (a.channels > 1 ? a.z[1][i] : std::complex<float>())));
+    for (auto& bd : a.bands)
+    {
+        const auto* left = a.z[0].data() + bd.offset;
+        const auto* right = a.channels > 1 ? a.z[1].data() + bd.offset : nullptr;
+        if (right)
+        {
+            double mid = 0, side = 0;
+            for (int j = 0; j < bd.L; ++j)
+            {
+                mid += std::norm (left[j] + right[j]);
+                side += std::norm (left[j] - right[j]);
+            }
+            bd.sideReference = side > 4 * mid;
+        }
+        for (int j = 0; j < bd.L; ++j)
+            pk = std::max (pk, std::abs (right ? (bd.sideReference ? left[j] - right[j] : left[j] + right[j]) : left[j]));
+    }
     a.peakAmp = pk;
 }
 } // namespace
@@ -1244,7 +1265,7 @@ std::unique_ptr<Analysis> Analysis::analyze (const float* l, const float* r, int
     a->pad = (int) std::lround (0.35 * sampleRate);
     {
         // v56: sound at both ends (not a one-shot fading in / out) = a loop
-        auto rmsOf = [&] (int from, int n) { double e = 0; for (int i = from; i < from + n; ++i) { const double v = l[i] + (stereo ? r[i] : 0.0f); e += v * v; } return std::sqrt (e / std::max (1, n)); };
+        auto rmsOf = [&] (int from, int n) { double e = 0; for (int i = from; i < from + n; ++i) { e += (double) l[i] * l[i] + (stereo ? (double) r[i] * r[i] : 0.0); } return std::sqrt (e / std::max (1, n)); };
         const int n = std::min (len / 4, (int) (0.02 * sampleRate));
         const double all = rmsOf (0, len);
         a->circular = n > 16 && all > 1e-6 && rmsOf (len - n, n) > 0.12 * all;   // loud at the end: it will be looped (or it is cut)
@@ -1256,7 +1277,8 @@ std::unique_ptr<Analysis> Analysis::analyze (const float* l, const float* r, int
     if (cancel != nullptr && cancel->load()) return nullptr;
     a->numFrames = (int) sa.frames.size();
     std::vector<float> mono ((size_t) len);
-    for (int i = 0; i < len; ++i) mono[(size_t) i] = stereo ? 0.5f * (l[i] + r[i]) : l[i];
+    if (stereo) sgstereo::guide (l, r, len, mono.data());
+    else std::copy_n (l, len, mono.data());
     const auto on = findOnsets (sa.flux, mono, a->hop, sampleRate);
     std::vector<float> resL (l, l + len), resR;
     if (stereo) resR.assign (r, r + len);
@@ -1403,7 +1425,7 @@ std::unique_ptr<Analysis> Analysis::analyze (const float* l, const float* r, int
     {
         percMask = beatnet::percussiveMask (mono.data(), len, sampleRate, percFrames, &percEnergy);
         std::vector<float> resMid (resL);
-        if (stereo) for (int i = 0; i < len; ++i) resMid[(size_t) i] = 0.5f * (resL[(size_t) i] + resR[(size_t) i]);
+        if (stereo) sgstereo::guide (resL.data(), resR.data(), len, resMid.data());
         sharpenPercussion (*a, resMid.data(), len, percMask, percFrames);
     }
     // 4. onsets + beat grid
@@ -1536,7 +1558,7 @@ std::unique_ptr<Analysis> Analysis::analyze (const float* l, const float* r, int
 namespace
 {
 constexpr uint32_t kCacheMagic = 0x53474131u;   // "SGA1"
-constexpr uint32_t kCacheVersion = 76u; // bump when the analysis changes: old cache files are ignored
+constexpr uint32_t kCacheVersion = 77u; // bump when the analysis changes: old cache files are ignored
 // v67: the Neural analysis switch changes the onsets, so it is part of the cache version; so are the tempo-rank
 // weights (public / local private build, SGTempoRank.h): an analysis made with the other set is not reused
 inline uint32_t cacheVersionNow() { return kCacheVersion + (temporank::kPrivateWeights ? 0u : 1u << 16) + (ml::enabled().load() ? 1u + 10u * (uint32_t) ml::userNetVersion().load() : 1000u); }
@@ -1748,19 +1770,17 @@ std::complex<double> Player::midAt (const Analysis& a, int k, double n, cd* deri
 {
     if (a.channels < 2) return zAt (a, 0, k, n, deriv);
     cd d0, d1;
-    const cd v = zAt (a, 0, k, n, deriv ? &d0 : nullptr) + zAt (a, 1, k, n, deriv ? &d1 : nullptr);
-    if (deriv != nullptr) *deriv = d0 + d1;
-    return v;
+    const cd l = zAt (a, 0, k, n, deriv ? &d0 : nullptr);
+    const cd r = zAt (a, 1, k, n, deriv ? &d1 : nullptr);
+    const bool side = a.bands[k].sideReference;
+    if (deriv != nullptr) *deriv = side ? d0 - d1 : d0 + d1;
+    return side ? l - r : l + r;
 }
 
 float Player::directRead (const float* d, int len, double pos) const noexcept
 {
     hq::Coeffs k; k.set (pos);
-    const long b0 = k.base - hq::kHalf + 1;
-    float acc = 0.0f;
-    if (b0 >= 0 && b0 + hq::kTaps <= len) { for (int t = 0; t < hq::kTaps; ++t) acc += d[b0 + t] * k.c[t]; return acc; }
-    for (int t = 0; t < hq::kTaps; ++t) { const long q = b0 + t; if (q >= 0 && q < len) acc += d[q] * k.c[t]; }
-    return acc;
+    return k.applyFinite (d, len);
 }
 
 // value of a partial track at a source position (amplitude, frequency, stereo coefficients, analysis phase)

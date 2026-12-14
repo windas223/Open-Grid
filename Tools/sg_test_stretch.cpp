@@ -176,6 +176,24 @@ int main()
         check (mx == 0.0f, "1:1 playback is bit-exact (transparent)");
     }
     // ------------------------------------------------------------------ 2. stretch + pitch purity
+    {
+        auto src = drumLoop (120, 4, 48000, 0, 3, false);
+        src.r = src.l;
+        for (auto& x : src.r) x = -x;
+        auto analysis = Analysis::analyze (src.l.data(), src.r.data(), src.len(), src.sr);
+        check (analysis->onsets.size() >= 4, "side-only drums retain onset detection");
+        auto st = base (src); st.allowDirect = false; st.speed = 0.75;
+        std::vector<float> right;
+        const auto left = render (*analysis, src, st, 48000, &right);
+        double energy = 0, sum = 0;
+        for (size_t i = 0; i < left.size(); ++i)
+        {
+            energy += left[i] * left[i] + right[i] * right[i];
+            sum += (left[i] + right[i]) * (left[i] + right[i]);
+        }
+        std::printf ("side-only stretch: %zu onsets, summed power ratio %.8f\n", analysis->onsets.size(), sum / (energy + 1e-20));
+        check (energy > 0.1 && sum < 0.001 * energy, "side-only drums survive stretching");
+    }
     std::printf ("\n[2] stretch and pitch: pure tones stay pure\n");
     {
         Sig s; s.sr = 48000; const int len = 96000;

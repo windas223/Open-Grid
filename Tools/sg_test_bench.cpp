@@ -28,6 +28,21 @@ static void show (const bench::Report& r) { std::printf ("%s", r.text().c_str())
 
 int main()
 {
+    // Keep host timing and callback boundaries when the internal DSP block is smaller.
+    {
+        const auto make = makeScript ("@dc off\nin audio In\nout audio Out\n@sample\nOut = In;\n");
+        bench::detail::Rig rig (make(), 48000, 2048);
+        rig.measure = true;
+        std::vector<int64_t> callbacks;
+        auto input = [] (int64_t i) { return float (i % 251) / 512.f; };
+        rig.render (4113, input, [&] (int64_t i) { callbacks.push_back (i); });
+        const std::vector<int64_t> expected { 0, 2048, 4096 };
+        CHECK (callbacks == expected && rig.blockUs.size() == expected.size(), "one timing per host callback");
+        bool exact = true;
+        for (size_t i = 0; i < rig.L.size(); ++i)
+            exact = exact && rig.L[i] == input (i) && rig.R[i] == input (i);
+        CHECK (exact, "large host buffers and partial tail preserve all samples");
+    }
     // a clean gain: linear, no aliasing, flat response, no DC
     {
         auto r = bench::run (makeScript ("in audio In\nout audio Out\nparam Gain 0 2 1\n@sample\nOut = In * Gain;\n"));

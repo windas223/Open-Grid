@@ -17,7 +17,7 @@ ph = wrap(ph + 220 / srate);
 Out = sin(twopi * ph) * (macro1 * 0.5 + cc(74) * 0.25);
 )";
 
-static float renderPeak (float macro, int cc74)
+static float renderPeak (float macro, uint8_t cc74)
 {
     Patch p; auto* m = p.add ("script", 0, 0);
     auto* sn = dynamic_cast<ScriptNode*> (m->node.get());

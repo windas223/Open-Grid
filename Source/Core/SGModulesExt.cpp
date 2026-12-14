@@ -1,3 +1,4 @@
+#include "SGStereoSource.h"
 // =============================================================================
 //  Spectra Grid - v2 modules: Modal, Spectral Filter + Rez,
 //  Sampler, Resynth engine, FM3 (alias-free 3-operator FM)
@@ -1265,9 +1266,10 @@ void SamplerNode::loadExtra (const ExtraData& d)
 //==============================================================================
 // RESYNTH ENGINE (harmonic and noise resynthesis)
 //==============================================================================
-std::unique_ptr<ResynthData> ResynthData::analyze (std::vector<float> mono, float sampleRate, const std::string& name)
+std::unique_ptr<ResynthData> ResynthData::analyze (std::vector<float> mono, float sampleRate, const std::string& name, std::vector<float> right)
 {
     auto d = std::make_unique<ResynthData>();
+    sgstereo::prepare (mono, right, d->left, d->right);
     d->name = name;
     d->sampleRate = sampleRate;
     constexpr int N = 4096, hop = 512;
@@ -1295,9 +1297,10 @@ std::unique_ptr<ResynthData> ResynthData::analyze (std::vector<float> mono, floa
     {
         const int off = fr * hop;
         for (int i = 0; i < N; ++i) buf[(size_t) i] = { (off + i < len ? mono[(size_t) (off + i)] : 0.0f) * win[(size_t) i], 0.0f };
-        fft.perform (buf.data(), false);
+        if (d->left.empty()) fft.perform (buf.data(), false);
+        else d->fieldStereo.measure (fr, frames, off, N, sampleRate, win.data(), d->left, d->right, mag.data(), 4.f / N);
         float e = 0;
-        for (int k = 0; k <= N / 2; ++k) { mag[(size_t) k] = std::abs (buf[(size_t) k]) * (4.0f / (float) N); e += mag[(size_t) k] * mag[(size_t) k]; }
+        for (int k = 0; k <= N / 2; ++k) { if (d->left.empty()) mag[(size_t) k] = std::abs (buf[(size_t) k]) * (4.0f / (float) N); e += mag[(size_t) k] * mag[(size_t) k]; }
         energy[(size_t) fr] = e;
         // fundamental: weighted subharmonic summation over up to 30 harmonics (robust against strong formants)
         float bestF = 110.0f, best = -1.0f;
@@ -1414,7 +1417,7 @@ std::unique_ptr<ResynthData> ResynthData::analyze (std::vector<float> mono, floa
     }
     if (mono.size() > (size_t) (sampleRate * 30.0f)) mono.resize ((size_t) (sampleRate * 30.0f));
     d->mono = std::move (mono);
-    d->og = ogmodel::get (d->mono.data(), d->mono.data(), (int) d->mono.size(), sampleRate);   // v29.30 shared OG Model (cached)
+    d->og = ogmodel::get (d->channel (0), d->channel (1), (int) d->mono.size(), sampleRate);   // v29.30 shared OG Model (cached)
     return d;
 }
 
@@ -1444,10 +1447,11 @@ ResynthNode::ResynthNode (const NodeSpec& s) : Node (s)
     loadAudio (std::move (demo), 48000.0f, "Demo vowel");
 }
 
-void ResynthNode::loadAudio (std::vector<float> mono, float sampleRate, const std::string& name)
+void ResynthNode::loadAudio (std::vector<float> mono, float sampleRate, const std::string& name, std::vector<float> right)
 {
     if (mono.size() > (size_t) (sampleRate * 30.0f)) mono.resize ((size_t) (sampleRate * 30.0f));
-    auto d = ResynthData::analyze (std::move (mono), sampleRate, name);
+    if (right.size() > mono.size()) right.resize (mono.size());
+    auto d = ResynthData::analyze (std::move (mono), sampleRate, name, std::move (right));
     uiShared = std::shared_ptr<ResynthData> (new ResynthData (*d));
     pub.publish (std::move (d));
 }
@@ -1456,7 +1460,7 @@ void ResynthNode::reserveVoices (int n)
 {
     vs.ensure (n, [] (V& v, int i)
     {
-        v.osc.init (false);                           // no mutator in Resynth
+        v.osc.init (false); v.oscR.init (false);                           // no mutator in Resynth
         v.og = std::make_shared<ogmodel::Player>();
         v.noiseOut.assign (1024, 0.0f);
         v.rng = Rng (4049u + 7u * (uint32_t) i);
@@ -1470,12 +1474,13 @@ void ResynthNode::noteOn (int v, const VoiceInfo&)
     auto& s = *sp;
     s.countdown = 0;
     s.osc.lastK = -1; s.osc.size[0] = s.osc.size[1] = 0;
+    s.oscR.size[0] = s.oscR.size[1] = 0;
     s.osc.ph = 0.0;
     for (int u = 0; u < 8; ++u) s.uph[u] = u == 0 ? 0.0 : s.rng.next01();
     for (int k = 0; k < ResynthData::P; ++k)
     {
         const float ph = s.rng.next01() * kTwoPi;
-        s.zr[k] = std::cos (ph); s.zi[k] = std::sin (ph); s.amp[k] = 0.0f; s.ampInc[k] = 0.0f;
+        s.zr[k] = std::cos (ph); s.zi[k] = std::sin (ph); s.amp[k] = 0.0f; s.ampInc[k] = 0.0f; s.gainL[k] = s.gainR[k] = s.quad[k] = 0;
     }
 }
 
@@ -1594,7 +1599,8 @@ void ResynthNode::process (const Ctx& c, const float* const* in, float* const* o
     static thread_local std::vector<std::complex<float>> nbuf (1024);
     static thread_local std::vector<float> namp (513);
     const auto& fft1k = FFT::get (1024);
-    s.osc.xfadeLen = 64;
+    const bool spatial = d->fieldStereo.active() || (dB && dB->fieldStereo.active());
+    s.osc.xfadeLen = s.oscR.xfadeLen = 64;
     const float uniGain = 1.0f / std::sqrt ((float) unisonCount);
     float uDet[8], uPan[8];
     for (int u = 0; u < unisonCount; ++u)
@@ -1653,8 +1659,18 @@ void ResynthNode::process (const Ctx& c, const float* const* in, float* const* o
                     if (oddEven != 0.0f) a *= (k & 1) ? (oddEven > 0 ? 1.0f - oddEven : 1.0f) : (oddEven < 0 ? 1.0f + oddEven : 1.0f);
                     s.osc.amps[(size_t) k] = ended ? 0.0f : a * tonal;
                     s.osc.phs[(size_t) k] = 0.0f;
+                    if (spatial)
+                    {
+                        auto image = d->fieldStereo.at (f0i, srcF0 * src);
+                        if (dB && morph > 0) image = image.blend (dB->fieldStereo.at (b0, dB->f0[b0] * src), morph);
+                        const float angle = (image.pan + 1) * kPi * 0.25f;
+                        s.oscR.amps[k] = s.osc.amps[k] * std::sin (angle) * 1.41421356f;
+                        s.osc.amps[k] *= std::cos (angle) * 1.41421356f;
+                        s.oscR.phs[k] = image.phase;
+                    }
                 }
                 s.osc.synth (K, 1.0f);
+                if (spatial) s.oscR.synth (K, 1.0f);
                 s.osc.lastK = K;
             }
             else
@@ -1667,6 +1683,7 @@ void ResynthNode::process (const Ctx& c, const float* const* in, float* const* o
                 {
                     float r = A0[k] > 0.0f && A1[k] > 0.0f ? R0[k] + (R1[k] - R0[k]) * ft : (A0[k] > 0.0f ? R0[k] : R1[k]);
                     float a = A0[k] + (A1[k] - A0[k]) * ft;
+                    const auto image = d->fieldStereo.at (f0i, r * pitchToFreq (d->rootPitch));
                     r *= rootScale;
                     if (r > 0.0f && stretch != 0.0f) r *= std::pow (r, stretch * 0.15f);
                     r *= shift;
@@ -1678,6 +1695,14 @@ void ResynthNode::process (const Ctx& c, const float* const* in, float* const* o
                     const float w = kTwoPi * std::min (hz, 0.47f * c.sr) / c.sr;
                     s.wr[k] = std::cos (w); s.wi[k] = std::sin (w);
                     s.ampInc[k] = (a - s.amp[k]) / 64.0f;
+                    if (spatial)
+                    {
+                        const float angle = (image.pan + 1) * kPi * 0.25f;
+                        const float right = a * std::sin (angle) * 1.41421356f;
+                        s.incL[k] = (a * std::cos (angle) * 1.41421356f - s.gainL[k]) / 64;
+                        s.incR[k] = (right * std::cos (image.phase) - s.gainR[k]) / 64;
+                        s.incQ[k] = (right * std::sin (image.phase) - s.quad[k]) / 64;
+                    }
                     const float m = std::sqrt (s.zr[k] * s.zr[k] + s.zi[k] * s.zi[k]);
                     if (m > 1.0e-6f) { s.zr[k] /= m; s.zi[k] /= m; } else { s.zr[k] = 1.0f; s.zi[k] = 0.0f; }
                 }
@@ -1708,26 +1733,38 @@ void ResynthNode::process (const Ctx& c, const float* const* in, float* const* o
             for (int k = 1; k < 512; ++k)
             {
                 const auto z = std::polar (namp[(size_t) k] * 0.5f, s.rng.next01() * kTwoPi);
-                nbuf[(size_t) k] = z; nbuf[(size_t) (1024 - k)] = std::conj (z);
+                // Pack the two real noise signals in one complex inverse FFT.
+                auto left = z, right = std::complex<float> {};
+                if (spatial)
+                {
+                    const auto image = d->fieldStereo.at (f0i, k * c.sr / 1024.f);
+                    const float angle = (image.pan + 1) * kPi * 0.25f;
+                    left *= std::cos (angle) * 1.41421356f;
+                    right = z * std::polar (std::sin (angle) * 1.41421356f, image.phase + kPi * 0.5f);
+                }
+                nbuf[k] = left + right; nbuf[1024 - k] = std::conj (left - right);
             }
             fft1k.perform (nbuf.data(), true);
             for (int k = 0; k < 1024; ++k)
             {
                 const float w = 0.5f - 0.5f * std::cos (kTwoPi * (float) k / 1024.0f);
+                if (spatial) s.noiseR[(s.nPos + k) & 1023] += nbuf[k].imag() * w * 1.55f;
                 s.noiseOut[(size_t) ((s.nPos + k) & 1023)] += nbuf[(size_t) k].real() * w * 1.55f;
             }
         }
         const float nz = s.noiseOut[(size_t) s.nPos] * noiseLvl;
         s.noiseOut[(size_t) s.nPos] = 0.0f;
+        const float nr = spatial ? s.noiseR[s.nPos] * noiseLvl : nz;
+        s.noiseR[s.nPos] = 0;
         s.nPos = (s.nPos + 1) & 1023;
 
-        float l = nz, r = nz;
+        float l = nz, r = nr;
         if (! partials)
         {
             if (unisonCount == 1)
             {
                 const float y = s.osc.read (s.osc.ph);
-                l += y; r += y;
+                l += y; r += spatial ? s.oscR.read (s.osc.ph) : y;
                 advancePhase (s.osc.ph, f / c.sr);
             }
             else
@@ -1736,9 +1773,9 @@ void ResynthNode::process (const Ctx& c, const float* const* in, float* const* o
                 const int xf = s.osc.xfade;
                 for (int u = 0; u < unisonCount; ++u)
                 {
-                    s.osc.xfade = xf;
+                    s.osc.xfade = xf; s.oscR.xfade = xf;
                     const float y = s.osc.read (s.uph[u]) * uniGain;
-                    l += y * (1.0f - uPan[u]); r += y * (1.0f + uPan[u]);
+                    l += y * (1.0f - uPan[u]); r += (spatial ? s.oscR.read (s.uph[u]) * uniGain : y) * (1.0f + uPan[u]);
                     advancePhase (s.uph[u], f * uDet[u] / c.sr);
                 }
             }
@@ -1753,7 +1790,14 @@ void ResynthNode::process (const Ctx& c, const float* const* in, float* const* o
                 s.zr[k] = zr; s.zi[k] = zi;
                 const float y = zi * s.amp[k];
                 s.amp[k] += s.ampInc[k];
-                if (k & 1) { pl += y * (1.0f - stereo * 0.5f); pr += y * (1.0f + stereo * 0.5f); }
+                if (spatial)
+                {
+                    const float pan = (k & 1 ? 0.5f : -0.5f) * stereo;
+                    pl += zi * s.gainL[k] * (1 - pan);
+                    pr += (zi * s.gainR[k] + zr * s.quad[k]) * (1 + pan);
+                    s.gainL[k] += s.incL[k]; s.gainR[k] += s.incR[k]; s.quad[k] += s.incQ[k];
+                }
+                else if (k & 1) { pl += y * (1.0f - stereo * 0.5f); pr += y * (1.0f + stereo * 0.5f); }
                 else       { pl += y * (1.0f + stereo * 0.5f); pr += y * (1.0f - stereo * 0.5f); }
             }
             l += pl; r += pr;
@@ -1776,10 +1820,11 @@ void ResynthNode::process (const Ctx& c, const float* const* in, float* const* o
     head.store ((float) (s.pos / std::max (1, F - 1)), std::memory_order_relaxed);
 }
 
-void ResynthNode::loadAudioB (std::vector<float> mono, float sampleRate, const std::string& name)
+void ResynthNode::loadAudioB (std::vector<float> mono, float sampleRate, const std::string& name, std::vector<float> right)
 {
     if (mono.size() > (size_t) (sampleRate * 30.0f)) mono.resize ((size_t) (sampleRate * 30.0f));
-    auto d = ResynthData::analyze (std::move (mono), sampleRate, name);
+    if (right.size() > mono.size()) right.resize (mono.size());
+    auto d = ResynthData::analyze (std::move (mono), sampleRate, name, std::move (right));
     uiSharedB = std::shared_ptr<ResynthData> (new ResynthData (*d));
     pubB.publish (std::move (d));
 }
@@ -1794,12 +1839,14 @@ void ResynthNode::saveExtra (ExtraData& d) const
 {
     if (uiSharedB && uiSharedB->numFrames > 0)
     {
-        d.arrays["monoB"] = uiSharedB->mono;
+        d.arrays["monoB"] = uiSharedB->left.empty() ? uiSharedB->mono : uiSharedB->left;
+        if (! uiSharedB->right.empty()) d.arrays["rightB"] = uiSharedB->right;
         d.arrays["sampleRateB"] = { uiSharedB->sampleRate };
         d.strings["nameB"] = uiSharedB->name;
     }
     if (! uiShared || uiShared->name == "Demo vowel") return;
-    d.arrays["mono"] = uiShared->mono;
+    d.arrays["mono"] = uiShared->left.empty() ? uiShared->mono : uiShared->left;
+    if (! uiShared->right.empty()) d.arrays["right"] = uiShared->right;
     d.arrays["sampleRate"] = { uiShared->sampleRate };
     d.strings["name"] = uiShared->name;
 }
@@ -1810,12 +1857,12 @@ void ResynthNode::loadExtra (const ExtraData& d)
     if (mb != d.arrays.end() && ! mb->second.empty())
     {
         auto srb = d.arrays.find ("sampleRateB"); auto nb = d.strings.find ("nameB");
-        loadAudioB (mb->second, srb != d.arrays.end() && ! srb->second.empty() ? srb->second[0] : 48000.0f, nb != d.strings.end() ? nb->second : "B");
+        loadAudioB (mb->second, srb != d.arrays.end() && ! srb->second.empty() ? srb->second[0] : 48000.0f, nb != d.strings.end() ? nb->second : "B", d.arrays.count ("rightB") ? d.arrays.at ("rightB") : std::vector<float>());
     }
     auto m = d.arrays.find ("mono");
     if (m == d.arrays.end() || m->second.empty()) return;
     auto sr_ = d.arrays.find ("sampleRate"); auto nm = d.strings.find ("name");
-    loadAudio (m->second, sr_ != d.arrays.end() && ! sr_->second.empty() ? sr_->second[0] : 48000.0f, nm != d.strings.end() ? nm->second : "Sample");
+    loadAudio (m->second, sr_ != d.arrays.end() && ! sr_->second.empty() ? sr_->second[0] : 48000.0f, nm != d.strings.end() ? nm->second : "Sample", d.arrays.count ("right") ? d.arrays.at ("right") : std::vector<float>());
 }
 
 //==============================================================================

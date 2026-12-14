@@ -100,11 +100,9 @@ bool loadIntoResynthX (SpectraGridProcessor& proc, int nodeId, const juce::File&
     }
     auto a = loadAudioFile (f, 30.0);
     if (! a.ok) return false;
-    std::vector<float> mono (a.l.size());
-    for (size_t i = 0; i < mono.size(); ++i) mono[i] = 0.5f * (a.l[i] + a.r[i]);
     proc.pushUndo (slotB ? "load B" : "load audio");
-    if (slotB) rx->loadAudioB (std::move (mono), a.sampleRate, a.name.toStdString());
-    else { rx->autoSetup.store (true); rx->loadAudio (std::move (mono), a.sampleRate, a.name.toStdString()); }   // v29.30 automatic setup on drop / load
+    if (slotB) rx->loadAudioB (std::move (a.l), a.sampleRate, a.name.toStdString(), std::move (a.r));
+    else { rx->autoSetup.store (true); rx->loadAudio (std::move (a.l), a.sampleRate, a.name.toStdString(), std::move (a.r)); }   // v29.30 automatic setup on drop / load
     return true;
 }
 
@@ -460,9 +458,7 @@ bool loadFileIntoNode (SpectraGridProcessor& proc, int nodeId, const juce::File&
     }
     if (auto* r = dynamic_cast<sg::ResynthNode*> (node))
     {
-        std::vector<float> mono (a.l.size());
-        for (size_t i = 0; i < mono.size(); ++i) mono[i] = 0.5f * (a.l[i] + a.r[i]);
-        r->loadAudio (std::move (mono), a.sampleRate, a.name.toStdString());
+        r->loadAudio (std::move (a.l), a.sampleRate, a.name.toStdString(), std::move (a.r));
         r->setParam (sg::ResynthNode::pMode, 2.0f);   // v29.30 automatic setup: dropped audio plays through the OG Model
         return true;
     }
@@ -2610,13 +2606,11 @@ void ModuleEditorOverlay::loadAudioB()
         if (! fc.getResult().existsAsFile()) return;
         auto a = loadAudioFile (fc.getResult(), 30.0);
         if (! a.ok) return;
-        std::vector<float> mono (a.l.size());
-        for (size_t i = 0; i < mono.size(); ++i) mono[i] = 0.5f * (a.l[i] + a.r[i]);
         proc.pushUndo ("load B");
         {
             const juce::ScopedLock sl (proc.patchLock);
             if (auto* n = proc.patch.find (id))
-                if (auto* r = dynamic_cast<sg::ResynthNode*> (n->node.get())) r->loadAudioB (std::move (mono), (float) a.sampleRate, a.name.toStdString());
+                if (auto* r = dynamic_cast<sg::ResynthNode*> (n->node.get())) r->loadAudioB (std::move (a.l), (float) a.sampleRate, a.name.toStdString(), std::move (a.r));
         }
         repaint();
     });

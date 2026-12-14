@@ -24,6 +24,7 @@
 //  No JUCE: the UI decodes files / images and hands over plain arrays.
 // =============================================================================
 #pragma once
+#include "SGStereoSource.h"
 #include "SGModel.h"
 #include "SGNode.h"
 #include "SGCore.h"
@@ -97,6 +98,9 @@ struct Model
     std::vector<float> lat;                     // [f * Net::Z] latent codes (filled after training)
     std::vector<float> spec;                    // [f * S + s]  display 0..1
     std::vector<int> onsetFrame, onsetSample;   // detected attacks
+    sgstereo::Field fieldStereo;
+    std::vector<float> left, right; // empty for mono and legacy patches
+    const float* channel (int ch) const { return left.empty() ? mono.data() : (ch ? right : left).data(); }
     std::vector<float> mono;                    // source audio (saved with the patch, transient layer)
     int imgW = 0, imgH = 0;                     // source image (saved with the patch)
     std::vector<float> imgLum, imgPan;
@@ -135,7 +139,7 @@ inline const char* lutPresetName (int i)
     return n[std::clamp (i, 0, kLutPresets - 1)];
 }
 
-std::unique_ptr<Model> analyzeAudio (std::vector<float> mono, float sampleRate, const std::string& name, const std::atomic<bool>* cancel = nullptr);
+std::unique_ptr<Model> analyzeAudio (std::vector<float> mono, float sampleRate, const std::string& name, const std::atomic<bool>* cancel = nullptr, std::vector<float> right = {});
 // lum / pan: row-major, row 0 = top (highest pitch); 0..1 and -1 (red, left) .. +1 (green, right)
 std::unique_ptr<Model> fromImage (int w, int h, std::vector<float> lum, std::vector<float> pan, const std::string& name, float seconds = 0);
 void computeFeatures (Model& m);                // fills m.features (after analysis / image)
@@ -168,8 +172,8 @@ public:
     }
 
     // UI thread: loading starts the analysis + training in the background
-    void loadAudio (std::vector<float> mono, float sampleRate, const std::string& name);
-    void loadAudioB (std::vector<float> mono, float sampleRate, const std::string& name);
+    void loadAudio (std::vector<float> mono, float sampleRate, const std::string& name, std::vector<float> right = {});
+    void loadAudioB (std::vector<float> mono, float sampleRate, const std::string& name, std::vector<float> right = {});
     void loadImage (int w, int h, std::vector<float> lum, std::vector<float> pan, const std::string& name);
     void loadModelB (std::shared_ptr<rx::Model> b);           // e.g. an image as the morph target
     void clearB();
@@ -217,7 +221,8 @@ private:
         float n1[kMaxUni][rx::K] {}, n2[kMaxUni][rx::K] {};
         uint32_t seed[kMaxUni][rx::K] {};
         // transient
-        int tSample = -1, tLen = 0, nextOnset = 0;
+        ogmodel::AttackReplay attacks;
+        double attackEnd = -1.0;
         Rng rng;
     };
     void startJob (std::function<void()> fn);

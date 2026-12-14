@@ -66,6 +66,19 @@ struct Coeffs
         const float* h1 = h0 + kTaps;
         for (int t = 0; t < kTaps; ++t) c[t] = h0[t] + (h1[t] - h0[t]) * a;
     }
+    // Shared by direct stretch playback and both resynthesis attack paths.
+    inline float applyFinite (const float* d, int len) const noexcept
+    {
+        const long first = base - kHalf + 1;
+        float acc = 0;
+        if (first >= 0 && first + kTaps <= len)
+            for (int t = 0; t < kTaps; ++t) acc += d[first + t] * c[t];
+        else
+            for (int t = 0; t < kTaps; ++t)
+                if (first + t >= 0 && first + t < len) acc += d[first + t] * c[t];
+        return acc;
+    }
+
     // periodic table of power-of-two size n (mask = n - 1)
     inline float apply (const float* d, int mask) const noexcept
     {

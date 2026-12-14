@@ -152,15 +152,13 @@ void ResynthEditor::loadB()
         if (! fc.getResult().existsAsFile()) return;
         auto a = loadAudioFile (fc.getResult(), 30.0);
         if (! a.ok) return;
-        std::vector<float> mono (a.l.size());
-        for (size_t i = 0; i < mono.size(); ++i) mono[i] = 0.5f * (a.l[i] + a.r[i]);
         proc.pushUndo ("load B");
         std::shared_ptr<sg::Node> keep;
         {
             const juce::ScopedLock sl (proc.patchLock);
             if (auto* n = proc.patch.find (id)) keep = n->node;
         }
-        if (auto* r = dynamic_cast<RN*> (keep.get())) r->loadAudioB (std::move (mono), (float) a.sampleRate, a.name.toStdString());
+        if (auto* r = dynamic_cast<RN*> (keep.get())) r->loadAudioB (std::move (a.l), (float) a.sampleRate, a.name.toStdString(), std::move (a.r));
         repaint();
     });
 }

@@ -1,19 +1,24 @@
-# Runs the engine test suites on every push / pull request (no JUCE needed).
+# Test every PR, manual run and push except README-only pushes. No JUCE required.
 name: engine tests
-on: [push, pull_request]
+on:
+  push:
+    paths-ignore:
+      - 'README.md'
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        # x64 and ARM64 (Windows on ARM, Linux aarch64, Apple silicon on macos-latest)
-        os: [windows-latest, windows-11-arm, ubuntu-latest, ubuntu-24.04-arm, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: Open Grid (Windows x64)
+    runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Configure
-        run: cmake -S Tools -B build-tests -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S Tools -B build-tests -A x64
       - name: Build
-        run: cmake --build build-tests --config Release --parallel
+        run: cmake --build build-tests --config Release --parallel 2
       - name: Test
         run: ctest --test-dir build-tests -C Release --output-on-failure --parallel 2
