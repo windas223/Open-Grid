@@ -112,6 +112,7 @@ The project is also set up for the Zed editor with CMake and Ninja; see `Docs/Ze
 - [Patch file format](OPEN_PRESET_FORMAT.md)
 - In the app: press **F1** for searchable help. The Inspector shows a description of every module.
 
+download open grid pre alpha installer https://github.com/windas223/Open-Grid/releases/download/DSP/OpenGrid-Setup-0.1.0.exe
 ## License
 
 Open Grid is free software, licensed under the **GNU Affero General Public License v3**
