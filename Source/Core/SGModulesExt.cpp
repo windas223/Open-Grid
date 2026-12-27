@@ -1605,9 +1605,9 @@ void ResynthNode::process (const Ctx& c, const float* const* in, float* const* o
     float uDet[8], uPan[8];
     for (int u = 0; u < unisonCount; ++u)
     {
-        const float sp = unisonCount == 1 ? 0.0f : (float) u / (float) (unisonCount - 1) * 2.0f - 1.0f;
-        uDet[u] = std::exp2 (sp * det * 0.35f / 12.0f);
-        uPan[u] = sp * stereo;
+        const float spreadPosition = unisonCount == 1 ? 0.0f : (float) u / (float) (unisonCount - 1) * 2.0f - 1.0f;
+        uDet[u] = std::exp2 (spreadPosition * det * 0.35f / 12.0f);
+        uPan[u] = spreadPosition * stereo;
     }
 
     // loop region in frames (whole sample by default)
@@ -2306,6 +2306,9 @@ void registerExtModules (Registry& r)
       s.params.push_back (prm ("Hold Odd/Even", -1, 1, 0));
       s.params.push_back (prm ("Hold Stretch", -1, 1, 0));
       s.editor = "sampler";
+      reg<SamplerNode> (r, s);
+      s.id="melodya"; s.name="MELODYA"; s.cat=Category::Spectral;
+      s.help="Drop audio, drag notes vertically, Shift-drag for cents. Apply before playback or export.";
       reg<SamplerNode> (r, s); }
 
     { auto s = mk ("resynth", "Resynth", Category::Spectral,

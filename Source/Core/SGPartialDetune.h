@@ -53,6 +53,11 @@ struct Settings
     bool operator== (const Settings& o) const { return voices == o.voices && detune == o.detune && rnd == o.rnd && lock == o.lock && tilt == o.tilt && stretch == o.stretch && width == o.width; }
 };
 
+#if defined(_MSC_VER)
+#pragma warning(push)
+// Intentional padding: SIMD buffers require 32-byte alignment.
+#pragma warning(disable: 4324)
+#endif
 struct Bank
 {
     float ph[kU][kK + 1] {};          // phase in cycles
@@ -231,5 +236,9 @@ struct Bank
         }
     }
 };
+static_assert(alignof(Bank) >= 32, "SIMD bank alignment must be preserved");
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 } // namespace pdet
 } // namespace sg

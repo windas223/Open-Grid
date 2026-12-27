@@ -349,7 +349,7 @@ private:
         const auto& r = rows[(size_t) row];
         if (r.code != juce::File())
         {
-            if (sel) sgui::drawRowHighlight (g, w, h, col::accent.withAlpha (0.18f));
+            if (sel) sgui::drawBrowserSelection (g, w, h, categoryColour (sg::Category::Util));
             const bool cpp = codelib::isCppFile (r.code);
             g.setColour (categoryColour (sg::Category::Util));
             g.setFont (monoFont (9.5f * descriptionScale));
@@ -364,7 +364,7 @@ private:
         }
         if (r.macro != juce::File())
         {
-            if (sel) sgui::drawRowHighlight (g, w, h, col::accent.withAlpha (0.18f));
+            if (sel) sgui::drawBrowserSelection (g, w, h, categoryColour (sg::Category::Util));
             g.setColour (categoryColour (sg::Category::Util));
             g.drawRoundedRectangle (9.0f, (float) h * 0.5f - 5.0f, 10.0f, 10.0f, 2.0f, 1.2f);
             g.fillRoundedRectangle (12.0f, (float) h * 0.5f - 2.0f, 4.0f, 4.0f, 1.0f);
@@ -375,7 +375,7 @@ private:
         if (r.plugin >= 0)
         {
             const auto& d = plugins.getReference (r.plugin);
-            if (sel) sgui::drawRowHighlight (g, w, h, col::accent.withAlpha (0.18f));
+            if (sel) sgui::drawBrowserSelection (g, w, h, categoryColour (sg::Category::Plugin));
             g.setColour (categoryColour (sg::Category::Plugin));
             g.fillRoundedRectangle (10.0f, (float) h * 0.5f - 4.0f, 8.0f, 8.0f, 2.0f);
             auto badge = juce::Rectangle<float> ((float) w - 40.0f, (float) h * 0.5f - 7.0f, 34.0f, 14.0f);
@@ -389,7 +389,7 @@ private:
         if (r.action != 0)
         {
             const bool scanning = sghost::PluginHost::get().isScanning();
-            if (sel) sgui::drawRowHighlight (g, w, h, col::accent.withAlpha (0.18f));
+            if (sel) sgui::drawBrowserSelection (g, w, h, categoryColour (sg::Category::Plugin));
             g.setColour (col::accent); g.setFont (uiFont (12.0f, true));
             const juce::String t = r.action == 1 ? (scanning ? "Scanning plugin folders..." : (plugins.isEmpty() ? "+ Scan plugin folders (find installed VST3s)" : "+ Rescan plugin folders"))
                                                  : juce::String ("+ Add a plugin file (.vst3)...");
@@ -403,12 +403,12 @@ private:
             const bool isCollapsed = collapsed.count (r.header.toStdString()) != 0;
             auto hb = juce::Rectangle<float> (4.0f, 2.0f, (float) w - 8.0f, (float) h - 3.0f);
             g.setColour (cc.withAlpha (isCollapsed ? 0.14f : 0.09f)); g.fillRoundedRectangle (hb, 4.0f);
-            g.setColour (cc); g.fillRoundedRectangle (hb.removeFromLeft (3.0f), 1.5f);
+            if (sel) drawBrowserSelection (g, w, h, cc);
             g.setFont (uiFont (11.0f * descriptionScale, true));
             g.drawText ((isCollapsed ? ">  " : "v  ") + r.header.toUpperCase(), 12, 0, w - 16, h, juce::Justification::centredLeft);
             return;
         }
-        if (sel) sgui::drawRowHighlight (g, w, h, col::accent.withAlpha (0.18f));
+        if (sel) sgui::drawBrowserSelection (g, w, h, categoryColour (r.type->spec.cat));
         {   // v33: module icon in its category colour
             const auto cc = categoryColour (r.type->spec.cat);
             const auto ir = juce::Rectangle<float> (5.0f, (float) h * 0.5f - 8.0f, 17.0f, 16.0f);

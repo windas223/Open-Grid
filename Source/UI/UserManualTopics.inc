@@ -455,7 +455,7 @@ add ("User Manual", juce::String::fromUTF8 ("CLAP and ARM64 builds (v21)"),
     juce::String::fromUTF8 (
 "**CLAP:**\n"
 "- Tick **CLAP** under BUILD > FORMATS. BUILD then also makes a `.clap` and installs it to the per-user CLAP folder (Windows `%LOCALAPPDATA%\\\\Programs\\\\Common\\\\CLAP`, macOS `~/Library/Audio/Plug-Ins/CLAP`, Linux `~/.clap`).\n"
-"- It needs the **CLAP SDK** once: **Get free compiler** (or Options > Free C++ compiler) > tick **CLAP SDK** > Download and install.\n"
+"- The first CLAP build automatically downloads the **CLAP SDK** from GitHub. Later builds reuse the installed SDK.\n"
 "  - The SDK is the MIT-licensed `clap-juce-extensions` with `clap` and `clap-helpers`, downloaded from GitHub and pinned to exact commits.\n"
 "  - It's a few MB and works on every platform.\n"
 "- CLAP is available for CMake builds only, not \"Create .sln\". If JUCE later supports CLAP natively, the exported project can switch over.\n"

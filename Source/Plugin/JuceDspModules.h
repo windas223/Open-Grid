@@ -33,7 +33,7 @@ public:
     enum P { pMix, pOutput, pPredelay, pLowCut, pHighCut, pNormalise };
 private:
     void pushImpulse();
-    juce::dsp::Convolution conv;
+    juce::dsp::Convolution conv { juce::dsp::Convolution::NonUniform { 512 } };
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> pre { 48000 };
     juce::dsp::FirstOrderTPTFilter<float> lowCut, highCut;
     juce::AudioBuffer<float> work;

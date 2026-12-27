@@ -22,6 +22,7 @@
 #include "../UI/ResynthXEditor.h"
 #include "../UI/Matrix10Editor.h"
 #include "../UI/PresetBrowser.h"
+#include "../UI/HistoryView.h"
 #include "../UI/DebugPanel.h"
 #include "../UI/BuildPanel.h"
 #include "../UI/CodeEditorPanel.h"
@@ -125,6 +126,7 @@ private:
     void showPatchMenu();
     void openEditorFor (int nodeId, bool fromCode = false);
     void syncTopBar();
+    void showLoadedPatch();
     void applySettingsFromTopBar();
     void setGL (bool on);
 
@@ -192,39 +194,27 @@ private:
     std::string lastWarnings;                                // v41: new compile warnings are shown in the status bar
     void showWarnings();
     std::unique_ptr<sgui::DspLab> dspLab;
+    juce::Viewport labScroll;
     juce::TextButton labTab { "DSP LAB" };
     bool labMode = false;
+    bool uiLabMode = false;
+    juce::TextButton uiLabTab { "UI LAB" };
+    juce::Component uiLabControls;
+    juce::TextButton uiLabScratch { "Design from scratch" }, uiLabEvolve { "Evolve interface" },
+                     uiLabContinuous { "Continuous discovery" }, uiLabStop { "Stop research" },
+                     uiLabLibrary { "Discovery library" };
+    juce::Label uiLabStatus;
+    void refreshUiLabControls();
     double patchMenuClosedAt = 0.0;                          // v70
+    juce::TextButton panelModeBtn { "EDIT" };
     juce::TextButton gridTab { "GRID" }, panelTab { "PANEL" }, buildTab { "BUILD" };
     juce::TextButton quickUpdateBtn { "UPDATE" };
     bool panelMode = false, buildMode = false;
-    void showPanel (bool p);
+    void showPanel (bool p, bool createStarter = true);
     void showBuild();
     void showHelp();
 
-    struct HistoryView : juce::Component, juce::ListBoxModel
-    {
-        HistoryView();
-        void refresh (SpectraGridProcessor&);
-        void paint (juce::Graphics&) override;
-        void resized() override;
-        int getNumRows() override { return (int) rows.size(); }
-        void paintListBoxItem (int, juce::Graphics&, int, int, bool) override;
-        juce::String getNameForRow (int) override;
-        void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override { activate (row); }
-        void returnKeyPressed (int row) override { activate (row); }
-        void selectedRowsChanged (int row) override;
-        void activate (int row);
-        std::function<void (int)> onRestore;
-        juce::TextButton close { "Close" }, restore { "Restore selected" };
-        std::vector<SpectraGridProcessor::HistoryRow> rows;
-        sgui::ZoomListBox list { "Edit history", this };
-        float textScale = 1.0f;                              // v35: Ctrl + wheel
-        void zoomText (float d) { textScale = sgui::zoomStep (textScale, d); list.setRowHeight (juce::roundToInt (38.0f * textScale)); list.updateContent(); repaint(); }
-        void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& d) override
-        { if ((e.mods.isCtrlDown() || e.mods.isCommandDown()) && sgui::wheelOf (d) != 0.0f) zoomText (sgui::wheelOf (d)); else juce::Component::mouseWheelMove (e, d); }
-        int version = -1;
-    } history;
+    sgui::HistoryView history;
     struct OutputScope : juce::Component, juce::SettableTooltipClient, private juce::Timer
     {
         // v48: its own 60 fps refresh (it shared the editor's 10 Hz timer and looked laggy); opaque, so only the

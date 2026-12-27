@@ -2,6 +2,8 @@
 //  Spectra Grid - node / module API
 // =============================================================================
 #pragma once
+#include "SGParameterRamp.h"
+#include "SGRampSimd.h"
 #include <cmath>
 #include <algorithm>
 #include <cctype>
@@ -52,6 +54,8 @@ struct ParamSpec
     std::string label;                 // optional name shown on the module face / panels (the name stays the id)
     const std::string& shown() const noexcept { return label.empty() ? name : label; }
 
+    bool localSmoothing = false; // DSP owns smoothing; bypass shared ramp explicitly
+    bool bypassGlobalSmoothing() const noexcept { return localSmoothing || isInt || isChoice(); }
     bool  isChoice() const noexcept { return ! choices.empty(); }
     float toNorm (float v) const noexcept
     {
@@ -261,6 +265,9 @@ inline thread_local ModTls tlsMod;
 // share: a data race, and voices could pick up each other's ramp). Only the module named here uses the slice.
 struct SubSpanTls { const void* node = nullptr; float t0 = 0.0f, t1 = 1.0f; };
 inline thread_local SubSpanTls tlsSpan;
+// Opt-in bench instrumentation, scoped to a single node and parameter.
+struct ParameterReadProbe { const void* node = nullptr; int param = -1; uint64_t raw = 0, smooth = 0; };
+inline thread_local ParameterReadProbe* tlsParameterProbe = nullptr;
 
 struct UniCore;                                   // per-oscillator unison (SGUnison.cpp)
 void destroyUnison (UniCore*) noexcept;
@@ -276,8 +283,8 @@ public:
     {
         const size_t np = s.params.size();
         params = std::make_unique<std::atomic<float>[]> (std::max<size_t> (np, 1));
-        smPrev.assign (np, 0.0f); smNow.assign (np, 0.0f); smBlockPrev.assign (np, 0.0f); smBlockNow.assign (np, 0.0f);
-        for (size_t i = 0; i < np; ++i) { params[i].store (s.params[i].defV); smPrev[i] = smNow[i] = s.params[i].defV; }
+        smPrev.assign (np, 0.0f); smNow.assign (np, 0.0f); smBlockPrev.assign (np, 0.0f); smBlockNow.assign (np, 0.0f); parameterRamps.resize (np);
+        for (size_t i = 0; i < np; ++i) { params[i].store (s.params[i].defV); smPrev[i] = smNow[i] = s.params[i].defV; parameterRamps[i].snap (s.params[i].defV); }
         for (auto& o : outLevel) o.store (0.0f);
         if (s.cat == Category::FX && !s.outs.empty() && s.outs[0].type == SigType::Audio) fxAudio = std::make_unique<FloatRing>(2048);
         allocInputState (s.ins.size());
@@ -324,6 +331,7 @@ public:
     // ---- parameters (any thread)
     float p (int i) const noexcept
     {
+        if (tlsParameterProbe && tlsParameterProbe->node == this && tlsParameterProbe->param == i) ++tlsParameterProbe->raw;
         const float v = params[(size_t) i].load (std::memory_order_relaxed);
         return tlsMod.active ? modApply (i, v) : v;
     }
@@ -353,12 +361,14 @@ public:
     // smoothed parameter ramp (computed once per block by engine)
     float smoothStart (int i) const noexcept
     {
+        if (tlsParameterProbe && tlsParameterProbe->node == this && tlsParameterProbe->param == i) ++tlsParameterProbe->smooth;
         float v = smPrev[(size_t) i];
         if (tlsSpan.node == this) v += (smNow[(size_t) i] - v) * tlsSpan.t0;
         return tlsMod.active ? modApply (i, v) : v;
     }
     float smoothEnd (int i) const noexcept
     {
+        if (tlsParameterProbe && tlsParameterProbe->node == this && tlsParameterProbe->param == i) ++tlsParameterProbe->smooth;
         float v = smNow[(size_t) i];
         if (tlsSpan.node == this) v = smPrev[(size_t) i] + (v - smPrev[(size_t) i]) * tlsSpan.t1;
         return tlsMod.active ? modApply (i, v) : v;
@@ -369,13 +379,38 @@ public:
         {
             smPrev[i] = smNow[i];
             const float t = p ((int) i);
-            if (spec.params[i].isChoice() || spec.params[i].isInt) { smNow[i] = t; continue; }
+            if (spec.params[i].bypassGlobalSmoothing()) { smNow[i] = t; continue; }
             float v = smNow[i] + (t - smNow[i]) * coeff;
             if (std::abs (t - v) < 1.0e-5f * (1.0f + std::abs (t))) v = t;
             smNow[i] = v;
         }
     }
-    void snapSmoothing() noexcept { for (size_t i = 0; i < smNow.size(); ++i) smPrev[i] = smNow[i] = p ((int) i); }
+    void snapSmoothing() noexcept { for (size_t i = 0; i < smNow.size(); ++i) { smPrev[i] = smNow[i] = params[i].load (std::memory_order_relaxed); parameterRamps[i].snap (smNow[i]); } }
+    void advanceParameterRamps (const GlobalInfo& g) noexcept
+    {
+        rampBlockSize = std::max (1, g.blockSize);
+        for (size_t i = 0; i < parameterRamps.size(); ++i) {
+            auto& r = parameterRamps[i];
+            r.advance (params[i].load (std::memory_order_relaxed), g.sampleRate, rampBlockSize, spec.params[i].bypassGlobalSmoothing());
+            smPrev[i] = (float) r.blockStart; smNow[i] = (float) r.current;
+        }
+    }
+    float smoothSample (int i, int sample, int spanSize) const noexcept
+    {
+        if (tlsParameterProbe && tlsParameterProbe->node == this && tlsParameterProbe->param == i) ++tlsParameterProbe->smooth;
+        double pos = sample;
+        if (tlsSpan.node == this) pos = (tlsSpan.t0 + (tlsSpan.t1-tlsSpan.t0)*double(sample)/std::max(1,spanSize))*rampBlockSize;
+        const float v = (float) parameterRamps[(size_t)i].at(pos);
+        return tlsMod.active ? modApply(i,v) : v;
+    }
+    void fillSmoothSamples (int i, float* dst, int n, double first = 0) const noexcept
+    {
+        if (tlsParameterProbe && tlsParameterProbe->node == this && tlsParameterProbe->param == i) ++tlsParameterProbe->smooth;
+        double stride = 1;
+        if (tlsSpan.node == this) { stride = (tlsSpan.t1-tlsSpan.t0)*rampBlockSize/std::max(1,n); first = tlsSpan.t0*rampBlockSize + first*stride; }
+        ramp::fill(parameterRamps[(size_t)i], dst, n, first, stride);
+        if (tlsMod.active) for (int k=0;k<n;++k) dst[k]=modApply(i,dst[k]);
+    }
     // sample-by-sample execution (1-sample feedback loops, oversampled Macros): the block's parameter
     // ramp is split into sub-spans, so a module called with n = 1 still glides smoothly
     void beginSubSpans() noexcept {}
@@ -410,7 +445,7 @@ public:
     void noteOnAll (int v, const VoiceInfo& vi) { noteOn (v, vi); if (UniCore* u = uni.load (std::memory_order_acquire)) unisonNoteOn (*u, v, vi); }
     void blockStart (float coeff, const GlobalInfo& g)
     {
-        updateSmoothing (coeff); beginBlock (g);
+        advanceParameterRamps (g); beginBlock (g);
         if (UniCore* u = uni.load (std::memory_order_acquire)) unisonBlock (*u, coeff, g);
     }
 
@@ -530,6 +565,8 @@ public:
 protected:
     std::unique_ptr<std::atomic<float>[]> params;
     std::vector<float> smPrev, smNow, smBlockPrev, smBlockNow;
+    std::vector<ParameterRamp> parameterRamps;
+    int rampBlockSize = 1;
 private:
     int numInState = 0;
     std::unique_ptr<std::atomic<float>[]> inAmt;
@@ -657,7 +694,7 @@ public:
         for (const auto& port : s.ins)
             if (port.type == SigType::Pitch && port.name == "Pitch") { hasPitchInput = true; break; }
         if ((s.cat == Category::Osc || s.cat == Category::Spectral) && hasPitchInput
-            && s.id != "sampler" && s.id != "resynth" && s.id != "resynth_x" && s.id != "granular")
+            && s.id != "melodya" && s.id != "sampler" && s.id != "resynth" && s.id != "resynth_x" && s.id != "granular")
         {
             s.params.push_back (prmInt ("Uni Voices", 1, kMaxUnisonVoices, 1));
             s.params.push_back (prm ("Uni Detune", 0, 200, 25, "ct", 0.6f));

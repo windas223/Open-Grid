@@ -2,6 +2,7 @@
 //  Spectra Grid - I/O, note, math, logic and mixing modules
 // =============================================================================
 #include "SGNode.h"
+#include "SGMusicalScale.h"
 #include "SGPolyADAA.h"
 
 namespace sg
@@ -24,12 +25,11 @@ struct AudioInNode : Node
     bool side = false;
     void process (const Ctx& c, const float* const*, float* const* out) override
     {
-        const float g = dbToGain (p (0));
         const bool sc = spec.id == "sidechain_in";
         for (int ch = 0; ch < 2; ++ch)
         {
             const float* s = sc ? c.gi->sideIn[ch] : c.gi->audioIn[ch];
-            for (int i = 0; i < c.n; ++i) SG_OUT (0, ch)[i] = s[i] * g;
+            for (int i = 0; i < c.n; ++i) SG_OUT (0, ch)[i] = s ? s[i] * dbToGain (smoothSample (0, i, c.n)) : 0.0f;
         }
     }
 };
@@ -329,23 +329,16 @@ struct ScaleQuantNode : Node  // pitch quantizer to a musical scale
     using Node::Node;
     void process (const Ctx& c, const float* const* in, float* const* out) override
     {
-        static const uint16_t masks[] = { 0xFFF, 0xAB5, 0x5AD, 0x295, 0x4A9, 0x6AD, 0x5B5, 0x9AD, 0x6B5, 0x555 };
-        const uint16_t m = masks[std::clamp (pi (0), 0, 9)];
-        const int root = pi (1);
-        for (int ch = 0; ch < 2; ++ch)
-            for (int i = 0; i < c.n; ++i)
+        const uint16_t m = musicalscale::masks[(size_t)std::clamp(pi(0),0,9)];
+        const int root = pi(1);
+        for (int ch=0;ch<2;++ch)
+            for (int i=0;i<c.n;++i)
             {
-                const float x = SG_IN (0, ch)[i];
-                int note = (int) std::lround (x);
-                int best = note; int bestD = 99;
-                for (int d = -6; d <= 6; ++d)
-                {
-                    const int cand = note + d;
-                    const int deg = ((cand - root) % 12 + 12) % 12;
-                    if ((m >> (11 - deg)) & 1)
-                        if (std::abs (d) < bestD || (std::abs (d) == bestD && cand > best)) { bestD = std::abs (d); best = cand; }
-                }
-                SG_OUT (0, ch)[i] = (float) best;
+                const float x=SG_IN(0,ch)[i];
+                // Pitch signals can extend beyond MIDI. Keep their domain while avoiding
+                // undefined conversion of corrupt / extremely large input values.
+                const int note=std::isfinite(x)?int(std::lround(std::clamp(x,-1000000.f,1000000.f))):60;
+                SG_OUT(0,ch)[i]=float(musicalscale::nearest(note,m,root,-1000012,1000012,true));
             }
     }
 };

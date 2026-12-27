@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<SpectraGridPatch version="1" name="Init Effect">
+  <Settings voices="1" mode="0" glide="0.0" bend="2.0" mpe="0" mpeBend="48.0"
+            block="32" threads="-1" mt="1" guard="1"/>
+  <Node id="1" type="audio_in" x="0.0" y="0.0" global="1">
+    <P n="Gain" v="0.0"/>
+  </Node>
+  <Node id="2" type="audio_out" x="236.0" y="0.0" global="1">
+    <P n="Gain" v="0.0"/>
+  </Node>
+  <Cable s="1" sp="0" d="2" dp="0"/>
+  <SGPanel w="944" h="340" bg="ff15181e" title="Init Effect" next="6">
+    <W id="1" t="4" x="16" y="64" w="220" h="160" label="Perform" col="ff9c88ff"
+       sv="1" b0k="1" b0m="0" b0n="-1" b0p="0" b1k="1" b1m="1" b1n="-1"
+       b1p="0"/>
+    <W id="2" t="7" x="252" y="64" w="644" h="160" label="OUTPUT" col="ff4fd1c5"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="3" t="9" x="910" y="64" w="18" h="160" label="" col="ff4fd1c5"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="4" t="5" x="16" y="14" w="520" h="36" label="INIT EFFECT"
+       col="ffd8dde4" sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0"
+       b1m="0" b1n="-1" b1p="0"/>
+    <W id="5" t="8" x="16" y="240" w="912" h="84" label="" col="ff4fd1c5"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+  </SGPanel>
+</SpectraGridPatch>

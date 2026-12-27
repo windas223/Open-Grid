@@ -176,12 +176,14 @@ void CompilerView::paint (juce::Graphics& g)
     if (! failed)
     {
         // seven-stage completion: one segment per "[k/7]" line actually present in the log
-        auto pip = r.removeFromTop (4).toFloat();
-        const float segW = (pip.getWidth() - 6 * 4.0f) / 7.0f;
+        auto pip = r.removeFromTop (sc (4.0f)).toFloat();
+        pip.setWidth (juce::jmin (pip.getWidth(), (float) sc (180.0f)));
+        const float gap = juce::jmin (4.0f, pip.getWidth() / 14.0f);
+        const float segW = (pip.getWidth() - 6 * gap) / 7.0f;
         for (int s = 0; s < 7; ++s)
         {
             g.setColour (s < m.stagesDone ? col::accent.withAlpha (0.8f) : col::outline);
-            g.fillRoundedRectangle (pip.getX() + (float) s * (segW + 4.0f), pip.getY(), segW, 4.0f, 2.0f);
+            g.fillRoundedRectangle (pip.getX() + (float) s * (segW + gap), pip.getY(), segW, pip.getHeight(), 2.0f);
         }
         r.removeFromTop (8);
         juce::StringArray foot;
@@ -222,6 +224,35 @@ void CompilerView::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+void ProfilerView::PerformanceBody::paint(juce::Graphics& g)
+{
+    g.fillAll(col::panel);
+    auto drawRow = [&](int index, const juce::String& name, const juce::String& domain, const juce::String& time, const juce::String& share, float fraction)
+    {
+        auto r = juce::Rectangle<int>(0, index * rowHeight, getWidth(), rowHeight);
+        g.setColour(index == 0 || index % 2 == 0 ? col::panel2 : col::panel);
+        g.fillRect(r);
+        g.setColour(col::outline); g.drawHorizontalLine(r.getBottom()-1, 0.f, (float)getWidth());
+        auto cell = [&](juce::String text, juce::Rectangle<int> bounds, juce::Colour colour) {
+            g.setColour(colour); g.setFont(uiFont(12.f, index == 0));
+            g.drawFittedText(text, bounds.reduced(6,0), juce::Justification::centredLeft, 1);
+        };
+        cell(name, r.removeFromLeft(getWidth()*40/100), col::text);
+        cell(domain, r.removeFromLeft(getWidth()*18/100), index == 0 ? col::textDim : col::accent);
+        cell(time, r.removeFromLeft(getWidth()*18/100), col::text);
+        if (index != 0 && r.getWidth() > 90) {
+            auto track = r.removeFromLeft(r.getWidth()/2).reduced(6, rowHeight/3).toFloat();
+            g.setColour(col::outline); g.fillRoundedRectangle(track, 3.f);
+            if (fraction > 0) { g.setColour(col::accent); g.fillRoundedRectangle(track.withWidth(track.getWidth()*fraction), 3.f); }
+        }
+        cell(share, r, col::textDim);
+    };
+    drawRow(0, "Module", "Domain", "us / block", "DSP budget", 0.f);
+    const auto clip = g.getClipBounds();
+    for (int i = juce::jmax(0, clip.getY()/rowHeight-1); i < (int)rows.size() && (i+1)*rowHeight < clip.getBottom(); ++i)
+    { const auto& row = rows[(size_t)i]; drawRow(i+1, row.name, row.domain, row.time, row.share, row.fraction); }
+}
+
 void ProfilerView::paint (juce::Graphics& g)
 {
     g.fillAll (col::bg);
@@ -261,9 +292,18 @@ void ProfilerView::paint (juce::Graphics& g)
     }
     auto bars = r.removeFromTop(juce::jmin(r.getHeight()/2,sc(28.f)*(int)rows.size()));
     for(const auto& row:rows){if(bars.getHeight()<sc(28.f))break;auto line=bars.removeFromTop(sc(28.f)).reduced(2);g.setColour(col::panel2);g.fillRoundedRectangle(line.toFloat(),5);auto label=line.removeFromLeft(line.getWidth()/3);g.setFont(uiFont(12));g.setColour(col::text);g.drawFittedText(row.name,label.reduced(5,0),juce::Justification::centredLeft,1);auto value=line.removeFromRight(sc(95.f));g.drawFittedText(on?juce::String(row.us,2)+" us":dash,value,juce::Justification::centredRight,1);auto track=line.reduced(5,7).toFloat();g.setColour(col::outline);g.fillRoundedRectangle(track,3);if(on){g.setColour(col::accent);g.fillRoundedRectangle(track.withWidth(track.getWidth()*juce::jlimit(0.f,1.f,(float)(row.us/std::max(1.0,budgetUs)))),3);}}
-    juce::String text = "MODULE | DOMAIN | us / block | share of budget\n";
-    for (const auto& row : rows) text << row.name << " | " << (row.dom==sg::Domain::Voice?"poly":row.dom==sg::Domain::Pre?"pre":"mono") << " | " << (on?juce::String(row.us,2):dash) << " | " << (on?juce::String(row.us/std::max(1.0,budgetUs)*100.,1)+"%":dash) << "\n";
-    details.setBounds(r); details.update(text);
+    body.rows.clear();
+    for (const auto& row : rows)
+    {
+        const auto fraction = row.us / std::max (1.0, budgetUs);
+        body.rows.push_back ({ row.name, row.dom == sg::Domain::Voice ? "Poly" : row.dom == sg::Domain::Pre ? "Pre" : "Mono",
+            on ? juce::String(row.us, 2) : dash, on ? juce::String(fraction * 100.0, 1) + "%" : dash,
+            on ? juce::jlimit(0.f, 1.f, (float)fraction) : 0.f });
+    }
+    body.rowHeight = sc(24.f);
+    table.setBounds(r);
+    body.setSize(juce::jmax(0, table.getMaximumVisibleWidth()), body.rowHeight * ((int)body.rows.size() + 1));
+    body.repaint();
 
 }
 
@@ -390,7 +430,7 @@ CompileSnapshot DebugPanel::snapshotOf (const sg::CompileReport& rep, int versio
 //==============================================================================
 DebugPanel::DebugPanel (SpectraGridProcessor& p) : proc (p), scope (p), profilerView (p), systemView (p)
 {
-    log.setMultiLine (true); log.setReadOnly (true); log.setScrollbarsShown (true); log.setCaretVisible (false);
+    log.setMultiLine (true); log.setReadOnly (true); log.setPopupMenuEnabled (true); log.setScrollbarsShown (true); log.setCaretVisible (false);
     log.setFont (monoFont (12.5f));
     log.setColour (juce::TextEditor::backgroundColourId, col::bg);
     log.setColour (juce::TextEditor::outlineColourId, col::outline);
@@ -398,6 +438,7 @@ DebugPanel::DebugPanel (SpectraGridProcessor& p) : proc (p), scope (p), profiler
     tabs.addTab ("Compiler", col::panel, &compilerView, false);
     tabs.addTab ("Profiler", col::panel, &profilerView, false);
     tabs.addTab ("System / CPU", col::panel, &systemView, false);
+    tabs.addTab ("Automated QA", col::panel, &automatedQA, false);
     tabs.setTabBarDepth (26);
     tabs.setOutline (0);
     addAndMakeVisible (tabs);
@@ -431,7 +472,7 @@ DebugPanel::DebugPanel (SpectraGridProcessor& p) : proc (p), scope (p), profiler
     startTimerHz (20);
 }
 
-DebugPanel::~DebugPanel() { stopTimer(); }
+DebugPanel::~DebugPanel() { stopTimer(); tabs.clearTabs(); }
 
 void DebugPanel::setTerminal (bool open)
 {

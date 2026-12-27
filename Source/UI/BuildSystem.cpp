@@ -3,6 +3,7 @@
 // =============================================================================
 #include "BuildSystem.h"
 #include "FreeToolchain.h"
+#include "../Core/SGPanelFFT.h"
 #include <regex>
 #if JUCE_WINDOWS
  #ifndef NOMINMAX
@@ -626,24 +627,161 @@ bool BuildRunner::runCommand (const juce::StringArray& args, const juce::String&
     return code == 0;
 }
 
-void BuildRunner::collectProducts()
+static juce::File workRoot (const BuildSettings& s)
 {
-    juce::Array<juce::File> found;
-    const auto art = projectDir.getChildFile ("build").getChildFile (Exporter::targetName (cfg.opts) + "_artefacts");
-    if (art.isDirectory())
+    const auto key = juce::String::toHexString (s.outputParent.getFullPathName().hashCode64());
+    return freetc::sharedRoot().getParentDirectory().getChildFile ("BuildCache").getChildFile (key);
+}
+
+// Staged and live products are on the same volume. Never copy over a loaded
+// binary or partially remove a bundle when a host holds an open handle.
+static bool renameProduct (const juce::File& from, const juce::File& to)
+{
+   #if JUCE_WINDOWS
+    return MoveFileExW (from.getFullPathName().toWideCharPointer(),
+                        to.getFullPathName().toWideCharPointer(), 0) != 0;
+   #else
+    return ! to.exists() && from.moveFileTo (to);
+   #endif
+}
+
+static juce::Result replaceProduct (const juce::File& staged, const juce::File& dest)
+{
+    if (dest.isSymbolicLink() || dest.getParentDirectory().isSymbolicLink())
+        return juce::Result::fail ("Linked output: " + dest.getFullPathName());
+    if (auto result = dest.getParentDirectory().createDirectory(); result.failed()) return result;
+    if (! dest.exists())
+        return renameProduct (staged, dest) ? juce::Result::ok() : juce::Result::fail ("Cannot publish " + dest.getFullPathName());
+    if (staged.existsAsFile() && dest.existsAsFile() && staged.hasIdenticalContentTo (dest))
+        return juce::Result::ok();
+
+    const auto previous = dest.getSiblingFile (".og-old-" + juce::Uuid().toString());
+    if (! renameProduct (dest, previous))
+        return juce::Result::fail ("Cannot replace " + dest.getFullPathName());
+    if (! renameProduct (staged, dest))
     {
-        for (auto& f : art.findChildFiles (juce::File::findFilesAndDirectories, true, "*"))
-        {
-            const auto parent = f.getParentDirectory().getFileName();
-            const auto ext = f.getFileExtension().toLowerCase();
-            if ((ext == ".vst3" || ext == ".component" || ext == ".lv2" || ext == ".clap") && parent != "Contents" && ! f.getParentDirectory().getFileExtension().equalsIgnoreCase (ext))
-                found.addIfNotAlreadyThere (f);
-            if (parent == "Standalone" && (ext == ".exe" || ext == ".app" || (ext.isEmpty() && f.existsAsFile())))
-                found.addIfNotAlreadyThere (f);
-        }
+        if (! renameProduct (previous, dest))
+            return juce::Result::fail ("Previous product preserved at " + previous.getFullPathName());
+        return juce::Result::fail ("Could not publish " + dest.getFullPathName());
     }
-    const juce::ScopedLock sl (lock);
-    products = found;
+    if (! previous.moveToTrash())
+        return juce::Result::fail ("Updated, previous copy retained at " + previous.getFullPathName());
+    return juce::Result::ok();
+}
+
+juce::Result BuildRunner::publishProducts (const BuildSettings& s)
+{
+    const auto target = Exporter::targetName (s.opts);
+    const auto output = s.outputParent.getChildFile (target);
+    const auto art = projectDir.getChildFile ("build").getChildFile (target + "_artefacts")
+                               .getChildFile (s.release ? "Release" : "Debug");
+    const auto stagingDir = s.outputParent.getNonexistentChildFile (".og-" + juce::Uuid().toString().substring (0, 8), "", false);
+    if (auto result = stagingDir.createDirectory(); result.failed()) return result;
+    const auto cleanup = juce::ScopeGuard ([&] { if (stagingDir.exists()) stagingDir.deleteRecursively(); });
+    juce::Array<juce::File> published;
+    struct Format { bool enabled; const char* folder; const char* suffix; };
+    const Format formats[] {
+        { s.opts.vst3, "VST3", ".vst3" }, { s.opts.clap, "CLAP", ".clap" },
+        { s.opts.lv2, "LV2", ".lv2" }, { s.opts.au, "AU", ".component" },
+       #if JUCE_WINDOWS
+        { s.opts.standalone, "Standalone", ".exe" }
+       #elif JUCE_MAC
+        { s.opts.standalone, "Standalone", ".app" }
+       #else
+        { s.opts.standalone, "Standalone", "" }
+       #endif
+    };
+    for (const auto& fmt : formats)
+    {
+        if (! fmt.enabled) continue;
+        const auto dir = art.getChildFile (fmt.folder);
+        const auto file = dir.getChildFile (s.opts.name + fmt.suffix);
+        if (file.getParentDirectory() != dir || ! file.exists()
+            || (file.existsAsFile() && file.getSize() == 0))
+            return juce::Result::fail ("Missing product: " + file.getFullPathName());
+        if (file.hasFileExtension ("lv2"))
+        {
+            bool binary = false;
+            for (const auto& f : file.findChildFiles (juce::File::findFiles, false, "*.dll;*.so;*.dylib"))
+                binary |= f.getSize() > 0;
+            if (! binary || file.getChildFile ("manifest.ttl").getSize() == 0)
+                return juce::Result::fail ("Incomplete LV2 bundle: " + file.getFullPathName());
+        }
+        const auto relative = juce::String (fmt.folder) + "/" + file.getFileName();
+        const auto copy = stagingDir.getChildFile (relative);
+        if (! copy.getParentDirectory().createDirectory()
+            || ! (file.isDirectory() ? file.copyDirectoryTo (copy) : file.copyFileTo (copy)))
+            return juce::Result::fail ("Cannot copy product: " + file.getFullPathName());
+        published.add (output.getChildFile (relative));
+    }
+    if (published.isEmpty()) return juce::Result::fail ("No output formats selected");
+    if (threadShouldExit()) return juce::Result::fail ("Cancelled");
+
+    const auto root = workRoot (s);
+    const auto marker = root.getChildFile (target + ".published");
+    const auto previousFiles = juce::StringArray::fromLines (marker.loadFileAsString());
+    const bool managed = previousFiles[0] == output.getFullPathName();
+    juce::StringArray nextFiles;
+    nextFiles.add (output.getFullPathName());
+    if (output.isSymbolicLink()) return juce::Result::fail ("Linked output folder: " + output.getFullPathName());
+    if (auto result = output.createDirectory(); result.failed()) return result;
+    auto warn = [this] (const juce::String& message)
+    {
+        addLine ("warning: " + message, false);
+        const juce::ScopedLock sl (lock);
+        issues.push_back ({ {}, 0, 0, false, "output", message });
+    };
+
+    // Leave the project and format directories in place, even when Explorer
+    // has them open. Only replace the specific files/bundles from this build.
+    juce::Array<juce::File> ready;
+    for (const auto& dest : published)
+    {
+        const auto relative = dest.getRelativePathFrom (output);
+        const auto staged = stagingDir.getChildFile (relative);
+        if (dest.exists() && ! managed)
+        {
+            // A cache reset loses the marker. Never replace arbitrary files of
+            // the same name unless this is a recognisable prior product.
+            if (dest.isDirectory() != staged.isDirectory() || dest.isSymbolicLink())
+                return juce::Result::fail ("Unexpected output type: " + dest.getFullPathName());
+        }
+        auto result = replaceProduct (staged, dest);
+        if (result.wasOk() || ! staged.exists())
+        {
+            ready.add (dest);
+            nextFiles.add (relative);
+            if (result.failed()) warn (result.getErrorMessage());
+            continue;
+        }
+        // Keep a complete new copy available without installing a duplicate
+        // in a plugin scan path. The original CMake artifact is untouched.
+        const auto built = art.getChildFile (relative);
+        ready.add (built);
+        if (managed && previousFiles.contains (relative)) nextFiles.add (relative);
+        warn (result.getErrorMessage() + ". New build: " + built.getFullPathName()
+              + ". Close the plugin or standalone and rebuild to retry.");
+    }
+    published = ready;
+    if (managed)
+        for (const auto& fmt : formats)
+        {
+            if (fmt.enabled) continue;
+            const auto dir = output.getChildFile (fmt.folder);
+            const auto old = dir.getChildFile (s.opts.name + fmt.suffix);
+            if (dir.isSymbolicLink() || old.isSymbolicLink() || old.getParentDirectory() != dir || ! old.exists()) continue;
+            const auto relative = old.getRelativePathFrom (output);
+            if (! previousFiles.contains (relative) && previousFiles.size() != 1) continue;
+            if (! old.moveToTrash())
+            {
+                nextFiles.add (relative);
+                warn ("Previous format still in use: " + old.getFullPathName());
+            }
+            else if (dir.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0) dir.deleteFile();
+        }
+    if (! marker.replaceWithText (nextFiles.joinIntoString ("\n"))) addLine ("warning: cannot record output path", false);
+    { const juce::ScopedLock sl (lock); products = published; }
+    return juce::Result::ok();
 }
 
 juce::File BuildRunner::getSolutionFile() const
@@ -674,8 +812,11 @@ bool BuildRunner::installProducts()
         auto destDir = ext == ".clap" ? toolchain::userClapFolder() : toolchain::userVST3Folder();
         destDir.createDirectory();
         auto dest = destDir.getChildFile (f.getFileName());
-        if (dest.exists()) dest.deleteRecursively();
-        const bool r = f.isDirectory() ? f.copyDirectoryTo (dest) : f.copyFileTo (dest);
+        if (dest == f) continue;
+        const auto staged = destDir.getChildFile (".og-install-" + juce::Uuid().toString());
+        const auto cleanup = juce::ScopeGuard ([&] { if (staged.exists()) staged.deleteRecursively(); });
+        const bool copied = f.isDirectory() ? f.copyDirectoryTo (staged) : f.copyFileTo (staged);
+        const bool r = copied && replaceProduct (staged, dest).wasOk();
         addLine (r ? "Installed " + f.getFileName() + " -> " + dest.getFullPathName()
                    : "warning: could not install " + f.getFileName() + " to " + destDir.getFullPathName() + " (is the plugin open in a host?)", false);
         ok &= r;
@@ -703,8 +844,67 @@ void BuildRunner::run()
         { const juce::ScopedLock sl (lock); issues.push_back ({ {}, 0, 0, true, "setup", "Open Grid source folder not set" }); }
         return finish (State::Failed);
     }
+    if (s.opts.clap && ! exportOnlyMode)
+    {
+        if (! freetc::Tools::validClapSdk (s.opts.clapExtDir))
+        {
+            setStage ("Preparing CLAP SDK");
+            auto& installer = freetc::Installer::get();
+            const auto installed = freetc::sharedRoot().getChildFile ("clap-juce-extensions");
+            while (! freetc::Tools::validClapSdk (installed))
+            {
+                if (threadShouldExit()) return finish (State::Cancelled);
+                if (! installer.startClapDownload()) { wait (100); continue; }
+                setStage ("Downloading CLAP SDK");
+                addLine ("Downloading CLAP SDK and dependencies from GitHub...", false);
+                while (installer.isBusy())
+                {
+                    if (threadShouldExit()) { installer.cancelClapDownload(); return finish (State::Cancelled); }
+                    wait (100);
+                }
+                juce::StringArray messages;
+                installer.drainLog (messages);
+                for (const auto& line : messages) addLine (line, false);
+                if (threadShouldExit() || installer.getState() == freetc::Installer::State::Cancelled)
+                    return finish (State::Cancelled);
+                if (! freetc::Tools::validClapSdk (installed))
+                {
+                    const juce::String message = "Automatic CLAP SDK installation failed. Check the build log and retry.";
+                    addLine ("error: " + message, false);
+                    { const juce::ScopedLock sl (lock); issues.push_back ({ {}, 0, 0, true, "setup", message }); }
+                    return finish (State::Failed);
+                }
+            }
+            s.opts.clapExtDir = installed;
+            setStage ("Exporting project");
+        }
+        addLine ("CLAP SDK ready: " + s.opts.clapExtDir.getFullPathName(), false);
+    }
+    if (s.opts.vulkanFFT && ! exportOnlyMode && ! s.configureOnly)
+    {
+        setStage ("Compiling and testing Vulkan FFT");
+        try
+        {
+            sg::vulkan::PanelFFT fft;
+            const bool ok = fft.validate ([this] { return threadShouldExit(); });
+            addLine (ok ? "Vulkan FFT verified on " + juce::String (fft.context.info().device)
+                        : "Vulkan FFT unavailable on build machine. CPU fallback: " + juce::String (fft.context.info().status), false);
+        }
+        catch (...) { addLine ("Vulkan FFT test failed. CPU fallback enabled.", false); }
+        if (threadShouldExit()) return finish (State::Cancelled);
+        setStage ("Exporting project");
+    }
+    if (auto snapshot = juce::parseXML (xml))
+    {
+        int nodes = 0, widgets = 0;
+        for (auto* node : snapshot->getChildWithTagNameIterator ("Node")) { juce::ignoreUnused (node); ++nodes; }
+        if (auto* panel = snapshot->getChildByName ("SGPanel"))
+            for (auto* widget : panel->getChildWithTagNameIterator ("W")) { juce::ignoreUnused (widget); ++widgets; }
+        addLine ("Product snapshot: " + juce::String (nodes) + " DSP modules | " + juce::String (widgets)
+                 + " UI widgets | " + juce::String::toHexString (xml.hashCode64()), false);
+    }
     juce::File jucer;
-    const auto err = Exporter::writeProject (s.opts, s.sourceRoot, s.outputParent, xml, jucer);
+    const auto err = Exporter::writeProject (s.opts, s.sourceRoot, exportOnlyMode ? s.outputParent.getChildFile ("Projects") : workRoot (s), xml, jucer);
     if (err.isNotEmpty())
     {
         addLine ("error: " + err, false);
@@ -747,13 +947,22 @@ void BuildRunner::run()
     const auto config = s.release ? juce::String ("Release") : juce::String ("Debug");
     // a build folder made with a different generator / config must be wiped
     const auto stamp = buildDir.getChildFile (".sg_build_stamp");
-    const auto stampText = juce::String (gen) + (gen == 2 || gen == 4 ? juce::String() : "|" + config)   // 5 = free Clang + Ninja
-                         + "|arch" + juce::String (s.arch) + (s.opts.clap ? "|clap" : "");
+    const auto stampText = juce::String ("og-cache-v5-product-ui|") + juce::String (gen) + (gen == 2 || gen == 4 ? juce::String() : "|" + config)   // 5 = free Clang + Ninja
+                         + "|arch" + juce::String (s.arch) + (s.opts.clap ? "|clap" : "")
+                         + "|cmake=" + cmake.getFullPathName() + "|juce=" + s.opts.juceDir.getFullPathName()
+                         + "|clapSdk=" + s.opts.clapExtDir.getFullPathName();
     if (s.cleanFirst || (buildDir.isDirectory() && stamp.loadFileAsString() != stampText))
     {
         addLine ("Cleaning build folder", false);
-        buildDir.deleteRecursively();
+        if (buildDir.isSymbolicLink() || ! buildDir.deleteRecursively())
+        {
+            addLine ("error: Cannot clear build cache. Close any running product or IDE using it.", false);
+            return finish (State::Failed);
+        }
     }
+
+    else if (buildDir.isDirectory())
+        addLine ("Reusing incremental build cache: " + buildDir.getFullPathName(), false);
 
     // 3. configure
     setStage ("Configuring (CMake)");
@@ -812,17 +1021,17 @@ void BuildRunner::run()
     conf.add (juce::String ("-DSG_CLAP=") + (s.opts.clap ? "ON" : "OFF"));
     if (s.opts.clap)
     {
-        const auto ext = freetc::tools().clapExt;
-        if (! freetc::tools().hasClapSdk())
-        {
-            addLine ("error: CLAP needs the CLAP SDK - Options > Free C++ compiler > tick 'CLAP SDK' (a few MB, MIT)", false);
-            { const juce::ScopedLock sl (lock); issues.push_back ({ {}, 0, 0, true, "setup", "CLAP SDK (clap-juce-extensions) not installed" }); }
-            return finish (State::Failed);
-        }
+        const auto ext = s.opts.clapExtDir;
         conf.add ("-DSG_CLAP_EXTENSIONS=" + ext.getFullPathName().replaceCharacter ('\\', '/'));
     }
-    if (! runCommand (conf, "CMake configure")) return finish (threadShouldExit() ? State::Cancelled : State::Failed);
-    stamp.replaceWithText (stampText);
+    if (! runCommand (conf, "CMake configure"))
+    {
+        // A failed configuration must not be considered reusable next time.
+        stamp.deleteFile();
+        return finish (threadShouldExit() ? State::Cancelled : State::Failed);
+    }
+    if (! stamp.replaceWithText (stampText))
+        addLine ("warning: Could not write cache stamp; next build will be clean.", false);
     progress = 0.1f;
     {
         const auto slns = buildDir.findChildFiles (juce::File::findFiles, false, "*.sln;*.slnx");
@@ -846,9 +1055,15 @@ void BuildRunner::run()
 
     // 5. products
     setStage ("Collecting products");
-    collectProducts();
-    for (auto& f : getProducts()) addLine ("Built: " + f.getFullPathName(), false);
-    if (getProducts().isEmpty()) addLine ("warning: build finished but no products were found", false);
+    if (auto result = publishProducts (s); result.failed())
+    {
+        if (threadShouldExit()) return finish (State::Cancelled);
+        const auto message = result.getErrorMessage();
+        addLine ("error: " + message, false);
+        { const juce::ScopedLock sl (lock); issues.push_back ({ {}, 0, 0, true, "output", message }); }
+        return finish (State::Failed);
+    }
+    for (const auto& file : getProducts()) addLine ("Built: " + file.getFullPathName(), false);
     if (s.installVST3 && (s.opts.vst3 || s.opts.clap)) installProducts();
     finish (State::Succeeded);
     if (s.runAfter && s.opts.standalone) juce::MessageManager::callAsync ([this, a = alive] { if (*a) runStandalone(); });

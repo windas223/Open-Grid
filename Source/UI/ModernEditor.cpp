@@ -2,6 +2,7 @@
 //  Spectra Grid - full-window editor for the v16 modules (see ModernEditor.h)
 // =============================================================================
 #include "ModernEditor.h"
+#include "ProductLayout.h"
 #include "ModuleEditors.h"
 #include "../Core/SGModMatrix.h"
 #include "../Core/SGModulesV16.h"
@@ -208,11 +209,12 @@ void ModernEditor::paint (juce::Graphics& g)
 {
     g.fillAll (col::bg);
     auto t = topArea.reduced (16, 0);
+    t.setRight(juce::jmax(t.getX(),(auditionBtn.isVisible()?auditionBtn.getX():modulePresetsButton.getX())-6));
     g.setColour (accent); g.fillRect (t.getX(), t.getY() + 12, 4, t.getHeight() - 24);
     g.setColour (col::text); g.setFont (uiFont (19.0f, true));
     g.drawText (title, t.withTrimmedLeft (14).removeFromTop (t.getHeight() / 2 + 6).withTrimmedTop (6), juce::Justification::bottomLeft);
     g.setColour (col::textDim); g.setFont (uiFont (12.5f));
-    g.drawText (subtitle, t.withTrimmedLeft (14).removeFromBottom (t.getHeight() / 2 - 4), juce::Justification::topLeft);
+    g.drawFittedText(subtitle,t.withTrimmedLeft(14).removeFromBottom(t.getHeight()/2-4),juce::Justification::topLeft,1,.65f);
 }
 
 void ModernEditor::resized()
@@ -226,7 +228,7 @@ void ModernEditor::resized()
     t.removeFromRight (6);
     auditionBtn.setBounds (t.removeFromRight (90));
     r.reduce (16, 0); r.removeFromBottom (12);
-    const int panelH = juce::jlimit (120, juce::jmax (120, r.getHeight() / 2), panel.idealHeight (r.getWidth()));
+    const int panelH = productlayout::fittedPanelHeight(r.getHeight(), panel.idealHeight(r.getWidth()));
     panel.setBounds (r.removeFromBottom (panelH));
     r.removeFromBottom (10);
     if (scope.isVisible()) { scope.setBounds (r.removeFromRight (juce::jmin (480, r.getWidth() * 2 / 5))); r.removeFromRight (12); }

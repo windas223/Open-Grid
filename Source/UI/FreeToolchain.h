@@ -42,7 +42,13 @@ struct Tools
     bool hasCompiler() const { return clangxx.existsAsFile(); }
     bool hasBuildTools() const { return hasCompiler() && cmake.existsAsFile() && ninja.existsAsFile(); }
     juce::File binDir() const { return clangxx.getParentDirectory(); }
-    bool hasClapSdk() const { return clapExt.getChildFile ("CMakeLists.txt").existsAsFile(); }
+    static bool validClapSdk (const juce::File& dir)
+    {
+        return dir != juce::File() && dir.getChildFile ("CMakeLists.txt").existsAsFile()
+            && dir.getChildFile ("clap-libs/clap/include/clap/clap.h").existsAsFile()
+            && dir.getChildFile ("clap-libs/clap-helpers/include/clap/helpers/plugin.hh").existsAsFile();
+    }
+    bool hasClapSdk() const { return validClapSdk (clapExt); }
     // v21: llvm-mingw ships every Windows target (x86_64, aarch64...) - the compilers for one ("x86_64" / "aarch64")
     bool compilersFor (const juce::String& arch, juce::File& cc, juce::File& cxx, juce::File& rc) const
     {
@@ -88,6 +94,8 @@ public:
     void checkLatest();
     // download + verify + unpack the wanted components, then smoke-test the compiler
     void install (bool compiler, bool buildTools, bool clapSdk = false);
+    bool startClapDownload();
+    void cancelClapDownload();
     // offline: unpack an llvm-mingw / cmake / ninja .zip the user downloaded themselves
     void installFromZip (const juce::File& zip);
     void remove();
@@ -110,7 +118,8 @@ private:
     juce::File zipToInstall;
 
     bool resolve (Component& c);
-    void startJob (const std::function<void()>& setup);
+    juce::CriticalSection jobLock;
+    bool startJob (const std::function<void()>& setup);
     bool download (const Component& c, const juce::File& dest, double p0, double span);
     bool unpack (const juce::File& zip, const juce::String& folderName, double p0, double span);
     bool smokeTest();

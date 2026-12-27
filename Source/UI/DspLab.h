@@ -5,6 +5,7 @@
 #include "Theme.h"
 #include "NativeCode.h"
 #include "../Core/SGDiscoveryRepair.h"
+#include "../Core/SGMutatorFamilies.h"
 #include "CodeLibrary.h"
 #include "PanelDesigner.h"
 #include "PresetBrowser.h"
@@ -66,7 +67,15 @@ public:
     explicit DspLab (SpectraGridProcessor& p) : proc (p)
     {
         addAndMakeVisible (patchMutator);
-        patchMutator.onClick = [this] { if(onPatchMutator) onPatchMutator(); };
+        addAndMakeVisible (mutatorFamily);
+        mutatorFamily.addItem ("All categories", 1);
+        mutatorFamily.addItem ("Brass", sg::mutator::Brass+1);
+        mutatorFamily.addItem ("ARP / SEQ", sg::mutator::ArpSeq+1);
+        mutatorFamily.addItem ("Acoustic", sg::mutator::Acoustic+1);
+        mutatorFamily.setSelectedId (1, juce::dontSendNotification);
+        mutatorFamily.setTooltip ("Choose a dedicated instrument/pattern research family before opening Preset Mutator.");
+        patchMutator.setTooltip ("Open the shared DSP-validated Preset Mutator search.");
+        patchMutator.onClick = [this] { if(onPatchMutator) onPatchMutator(mutatorFamily.getSelectedId()==1?-1:mutatorFamily.getSelectedId()-1); };
         for (auto* b : { &capture, &load, &importPatch, &bench, &evolve, &stop, &discover, &exportCode, &products, &intelligence, &neuralDiscovery, &research, &gpuCompute })
             addAndMakeVisible (*b);
         for (auto* b : { &start, &resume, &outputSettings, &advanced, &audition }) addAndMakeVisible (*b);
@@ -227,7 +236,14 @@ public:
     ~DspLab() override { stopTimer(); if (cancel) cancel->store (true); }
 
     std::function<int()> selectedNode;
-    std::function<void()> onCheckout, onPatchMutator;
+    std::function<void()> onCheckout;
+    std::function<void(int)> onPatchMutator;
+    int minimumDockHeight() const
+    {
+        const int extras = (showAdvanced ? 4 : 0) + (showDiagSection ? 1 : 0);
+        const int reportH = showDiagSection && (showDiagnostics || showDetails) ? 140 : 0;
+        return 106 + extras * 6 + juce::roundToInt ((490 + extras * 30 + reportH) * scale());
+    }
 
     void reload (const juce::File& select = {})
     {
@@ -275,6 +291,7 @@ public:
         if (! backendLabel.isEmpty()) g.drawText ("Compute backend", backendLabel, juce::Justification::bottomLeft);
         if (statusArea.isEmpty()) return;
         // Research Monitor: real worker state, stage text, published-per-generation history and counters
+        if (statusArea.isEmpty()) return;
         auto area = statusArea.toFloat();
         g.setColour (col::panel2); g.fillRoundedRectangle (area, 8.0f);
         g.setColour (col::outline); g.drawRoundedRectangle (area.reduced (0.5f), 8.0f, 1.0f);
@@ -284,14 +301,15 @@ public:
         {
             auto top = area.removeFromTop (20.0f * scale());
             g.setColour (col::text); g.setFont (uiFont (13.5f, true));
-            g.drawText ("Research Monitor", top, juce::Justification::centredLeft);
+            g.drawFittedText ("Research Monitor", top.removeFromLeft (top.getWidth() * 0.53f).toNearestInt(), juce::Justification::centredLeft, 1);
             g.setColour (tint); g.setFont (uiFont (12.5f, true));
-            g.drawText (correcting ? "Self error correction" : st, top, juce::Justification::centredRight);
+            g.drawFittedText (correcting ? "Self error correction" : st, top.toNearestInt(), juce::Justification::centredRight, 1);
         }
         g.setColour (failed ? col::error : col::text); g.setFont (uiFont (12.0f));
         g.drawFittedText (stage, area.removeFromTop (32.0f * scale()).toNearestInt(), juce::Justification::centredLeft, 2);
         // chart: actual "Published" counter per reported generation (bounded), or the running indicator
-        auto chart = area.removeFromTop (juce::jmax (36.0f, 64.0f * scale()));
+        auto counters = area.removeFromBottom (40.0f * scale());
+        auto chart = area.withTrimmedBottom (6.0f);
         g.setColour (col::outline);
         for (int i = 1; i < 4; ++i) g.drawHorizontalLine (int (chart.getY() + chart.getHeight() * float (i) / 4.0f), chart.getX(), chart.getRight());
         if (history.size() >= 2)
@@ -323,7 +341,7 @@ public:
             const float x = float (std::fmod (juce::Time::getMillisecondCounterHiRes() / 1600.0, 1.0));
             g.setColour (tint.withAlpha (0.7f)); g.fillRoundedRectangle (track.withX (track.getX() + x * (track.getWidth() - width)).withWidth (width), 1.5f);
         }
-        area.removeFromTop (8.0f);
+        area = counters;
         // counters: live discovery count plus the worker's own Generation / Published / Corrections values
         const auto counter = [this] (const char* key) -> juce::String
         {
@@ -332,24 +350,26 @@ public:
         };
         const juce::String values[] { juce::String (files.size()), counter ("Generation"), counter ("Published") };
         const char* names[] { "Discoveries", "Generation", "Published" };
-        const float w = area.getWidth() / 3.0f;
-        for (int i = 0; i < 3; ++i)
+        const bool corrections = metricsText.contains ("Corrections") && counter ("Corrections") != "0";
+        const float w = area.getWidth() / (corrections ? 4.0f : 3.0f);
+        for (int i = 0; i < (corrections ? 4 : 3); ++i)
         {
-            auto cell = juce::Rectangle<float> (area.getX() + w * float (i), area.getY(), w, area.getHeight());
+            auto cell = area.withX (area.getX() + i * w).withWidth (w - 3.0f).toNearestInt();
             g.setColour (col::textDim); g.setFont (uiFont (11.0f));
-            g.drawText (names[i], cell.removeFromTop (cell.getHeight() * 0.4f), juce::Justification::bottomLeft);
-            g.setColour (col::accent); g.setFont (uiFont (20.0f, true));
-            g.drawText (values[i], cell, juce::Justification::centredLeft);
-        }
-        if (metricsText.contains ("Corrections") && counter ("Corrections") != "0")
-        {
-            g.setColour (col::warn); g.setFont (uiFont (10.5f));
-            g.drawText ("Corrections " + counter ("Corrections"), area, juce::Justification::topRight);
+            g.drawFittedText (i == 3 ? "Corrections" : names[i], cell.removeFromTop (juce::roundToInt (16 * scale())), juce::Justification::centredLeft, 1);
+            g.setColour (i == 3 ? col::warn : col::accent); g.setFont (uiFont (18.0f, true));
+            g.drawFittedText (i == 3 ? counter ("Corrections") : values[i], cell, juce::Justification::centredLeft, 1);
         }
     }
 
     void resized() override
     {
+        if (auto* viewport = findParentComponentOfClass<juce::Viewport>())
+        {
+            const int height = juce::jmax (viewport->getHeight(), minimumDockHeight());
+            const int width = viewport->getWidth() - (height > viewport->getHeight() ? viewport->getScrollBarThickness() : 0);
+            if (width > 0 && (getWidth() != width || getHeight() != height)) { setSize (width, height); return; }
+        }
         const float s = scale();
         const int rh = juce::roundToInt (30.0f * s), lh = juce::roundToInt (18.0f * s);
         auto r = getLocalBounds().reduced (12, 10);
@@ -383,10 +403,13 @@ public:
             (paused ? resume : start).setBounds (area.reduced (2, 1));
             r.removeFromTop (8);
         }
-        statusArea = r.removeFromTop (juce::jmin (juce::roundToInt (196.0f * s), juce::jmax (0, r.getHeight() - 5 * rh)));
+        const int extraRows = (showAdvanced ? 4 : 0) + (showDiagSection ? 1 : 0);
+        const int reportH = showDiagSection && (showDiagnostics || showDetails) ? juce::roundToInt (140 * s) : 0;
+        const int reserved = 44 + 4 * rh + 2 * juce::roundToInt (26 * s) + extraRows * (rh + 6);
+        statusArea = r.removeFromTop (juce::jmax (0, r.getHeight() - reserved - reportH));
         r.removeFromTop (8);
         row ({ &manageDiscoveries });
-        row ({ &patchMutator });
+        { auto line=r.removeFromTop(rh); mutatorFamily.setBounds(line.removeFromLeft(line.getWidth()*2/5).reduced(2,1)); patchMutator.setBounds(line.reduced(2,1)); r.removeFromTop(6); }
         row ({ &audition, &discoverySource, &load });
         for (auto* component : { &capture, &importPatch, &bench, &evolve, &discover, &exportCode, &products,
                                  &intelligence, &neuralDiscovery, &research, &gpuCompute })
@@ -4058,7 +4081,8 @@ private:
     }
 
     SpectraGridProcessor& proc;
-    juce::TextButton patchMutator { "Neural Patch Mutator" };
+    juce::TextButton patchMutator { "Preset Mutator" };
+    juce::ComboBox mutatorFamily;
     juce::TextButton capture { "Capture" }, load { "Load to Grid" }, importPatch { "Import..." }, bench { "DSP Bench" };
     juce::TextButton evolve { "Evolve audio graph" }, stop { "Pause" };
     juce::TextButton intelligence { "Neural Intelligence" };

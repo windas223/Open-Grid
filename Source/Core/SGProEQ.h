@@ -263,8 +263,8 @@ struct ProEQNode : Node
                             const float v = chan == Side ? .5f*(left-right) : chan == Left ? left : chan == Right ? right : .5f*(left+right);
                             return std::abs(f.run(B.detC,v));
                         };
-                        const float internal = detect(l,r,B.det,B.detR);
-                        const float external = connected && source != 0 ? detect(in[2][i],in[3][i],B.scDet,B.scDetR) : internal;
+                        const float internal = static_cast<float>(detect(l,r,B.det,B.detR));
+                        const float external = connected && source != 0 ? static_cast<float>(detect(in[2][i],in[3][i],B.scDet,B.scDetR)) : internal;
                         const float d = source == 1 ? external : source == 2 ? std::max(internal,external) : internal;
                         B.env = d > B.env ? d + (B.env - d) * att : d + (B.env - d) * rel;
                     }
@@ -311,9 +311,9 @@ struct ProEQNode : Node
             const float smooth=1.f-std::exp(-1.f/(.005f*fsr));
             for(int i=0;i<c.n;++i) {
                 const float dryL=buf[0][i],dryR=buf[1][i]; float l=dryL,r=dryR;
-                if(chan==Mid) { l=r=lis[0][0].run(cbp,.5f*(l+r)); }
-                else if(chan==Side) { l=lis[1][0].run(cbp,.5f*(l-r)); r=-l; }
-                else { l=lis[0][0].run(cbp,l); r=lis[1][0].run(cbp,r); if(chan==Left) r=0; if(chan==Right) l=0; }
+                if(chan==Mid) { l=r=static_cast<float>(lis[0][0].run(cbp,.5f*(l+r))); }
+                else if(chan==Side) { l=static_cast<float>(lis[1][0].run(cbp,.5f*(l-r))); r=-l; }
+                else { l=static_cast<float>(lis[0][0].run(cbp,l)); r=static_cast<float>(lis[1][0].run(cbp,r)); if(chan==Left) r=0; if(chan==Right) l=0; }
                 state.listenMix += ((requestedListen ? 1.f:0.f)-state.listenMix)*smooth;
                 buf[0][i]=dryL+(l-dryL)*state.listenMix; buf[1][i]=dryR+(r-dryR)*state.listenMix;
             }

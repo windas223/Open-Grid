@@ -481,6 +481,7 @@ void WavetableEditor::resized()
     auditionButton.setBounds (top.removeFromRight (80)); top.removeFromRight (8);
     exportBtn.setBounds (top.removeFromRight (86)); top.removeFromRight (10);
     importBtn.setBounds (top.removeFromRight (104)); top.removeFromRight (4);
+    if (top.getWidth() < 514) top = r.removeFromTop(34).reduced(8,2);
     countBox.setBounds (top.removeFromRight (100)); top.removeFromRight (4);
     modeBox.setBounds (top.removeFromRight (230)); top.removeFromRight (10);
     bankBox.setBounds (top.removeFromLeft (170));

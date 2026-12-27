@@ -9,7 +9,7 @@ namespace sgui
 KeybedSide::KeybedSide (SpectraGridProcessor& p) : proc (p)
 {
     setTooltip ("PB: pitch bend (springs back, right-click = range)   MOD: mod wheel (right-click = vibrato / assign)   "
-                "MONO: mono on/off (right-click = Poly / Mono / Legato)   GLIDE: portamento (right-click: Always / Legato, time / rate)   VOICES: click to set the polyphony");
+                "MODE: choose Poly, Mono or Legato   GLIDE: portamento (right-click: Always / Legato, time / rate)   VOICES: click to set the polyphony");
     startTimerHz (30);
 }
 KeybedSide::~KeybedSide() = default;
@@ -22,9 +22,9 @@ juce::Rectangle<float> KeybedSide::monoArea() const  { auto r = rightColumn (get
 juce::Rectangle<float> KeybedSide::glideArea() const { auto r = rightColumn (getLocalBounds().toFloat()); r.removeFromTop (r.getHeight() * 0.5f + 2.0f); r.removeFromLeft (r.getWidth() * 0.44f + 4.0f); return r; }
 
 // v29.24: global glide range 0 .. 35 ms
-static float glideToNorm (float ms) { return std::sqrt (juce::jlimit (0.0f, 35.0f, ms) / 35.0f); }
-static float normToGlide (float x)  { x = juce::jlimit (0.0f, 1.0f, x); const float ms = 35.0f * x * x; return ms < 0.1f ? 0.0f : ms; }
-static juce::String glideText (float ms) { return ms <= 0.0f ? juce::String ("OFF") : juce::String (ms, ms < 10.0f ? 1 : 0) + " ms"; }
+static float glideToNorm (float ms) { return std::sqrt (sg::boundedGlideMs (ms) / sg::kMaxGlideMs); }
+static float normToGlide (float x)  { x = juce::jlimit (0.0f, 1.0f, x); const float ms = sg::kMaxGlideMs * x * x; return std::round (ms * 10.0f) / 10.0f; }
+static juce::String glideText (float ms) { return ms <= 0.0f ? juce::String ("OFF") : juce::String (ms, 1) + " ms"; }
 
 void KeybedSide::sendBend (float b)
 {
@@ -63,9 +63,12 @@ void KeybedSide::timerCallback()
     // The keybed meter represents keys currently held. Release tails still consume
     // DSP voices and remain visible in CPU/debug statistics, but should not make
     // a quick one-finger slide look like several simultaneous notes.
-    const int a = proc.engine.stats.heldVoices.load (std::memory_order_relaxed), l = juce::jmax (1, proc.patch.settings.voices);
+    const int a = proc.isPausedNow() ? 0 : proc.engine.stats.heldVoices.load (std::memory_order_relaxed);
+    const juce::ScopedTryLock lock (proc.patchLock);
+    if (! lock.isLocked()) { if (dirty) repaint(); return; }
+    const int l = juce::jmax (1, proc.patch.settings.voices);
     if (a != shownActive || l != shownLimit) { shownActive = a; shownLimit = l; dirty = true; }
-    const int md = (int) proc.patch.settings.mode; const float gl = proc.patch.settings.glideMs;
+    const int md = (int) proc.patch.settings.mode; const float gl = sg::boundedGlideMs (proc.patch.settings.glideMs);
     if (md != shownMode || std::abs (gl - shownGlide) > 0.01f) { shownMode = md; shownGlide = gl; dirty = true; }
     if (dirty) repaint();
 }
@@ -129,11 +132,11 @@ void KeybedSide::paint (juce::Graphics& g)
         g.fillRect (juce::Rectangle<float> (meter.getX() + sw * (float) i + 0.5f, meter.getY(), juce::jmax (1.0f, sw - 1.0f), meter.getHeight()));
     }
 
-    // MONO button (lit when the patch is Mono or Legato)
+    // Voice mode follows the global selector.
     {
         const auto r = monoArea();
         const int md = juce::jmax (0, shownMode);
-        const bool on = md != 0;
+        const bool on = true; // POLY, MONO and LEGATO are all active modes
         const auto acc = juce::Colour (0xfffeca57);
         g.setColour (on ? acc.withAlpha (0.18f) : juce::Colour (0xff07080a)); g.fillRoundedRectangle (r, 5.0f);
         g.setColour (on ? acc : juce::Colour (0xff2a2f37)); g.drawRoundedRectangle (r, 5.0f, 1.0f);
@@ -141,9 +144,7 @@ void KeybedSide::paint (juce::Graphics& g)
         auto led = rr.removeFromTop (8.0f).withSizeKeepingCentre (14.0f, 4.0f);
         g.setColour (on ? acc : juce::Colour (0xff2a2f37)); g.fillRoundedRectangle (led, 2.0f);
         g.setColour (on ? juce::Colours::white : col::textDim); g.setFont (uiFont (10.5f, true));
-        g.drawText ("MONO", rr.removeFromTop (rr.getHeight() * 0.55f), juce::Justification::centred);
-        g.setColour (on ? acc : col::textDim.withAlpha (0.7f)); g.setFont (uiFont (8.5f));
-        g.drawText (md == 2 ? "LEGATO" : md == 1 ? "RETRIG" : "POLY", rr, juce::Justification::centredTop);
+        g.drawFittedText (md == 2 ? "LEGATO" : md == 1 ? "MONO" : "POLY", rr.toNearestInt(), juce::Justification::centred, 1);
     }
     // GLIDE knob
     {
@@ -155,7 +156,8 @@ void KeybedSide::paint (juce::Graphics& g)
         const float a0 = juce::MathConstants<float>::pi * 1.25f, a1 = juce::MathConstants<float>::pi * 2.75f;
         drawRotaryControl (g, c, glideToNorm (gl), 0.0f, a0, a1, col::accent, false);
         g.setColour (gl > 0.0f ? juce::Colours::white.withAlpha (0.85f) : col::textDim); g.setFont (uiFont (8.5f, true));
-        g.drawText ((proc.patch.settings.glideMode == 1 ? "LEG " : "GLIDE ") + glideText (gl) + (proc.patch.settings.glideType == 1 && gl > 0.0f ? "/oct" : ""), juce::Rectangle<float> (r.getX() - 6.0f, r.getBottom() - 11.0f, r.getWidth() + 10.0f, 11.0f), juce::Justification::centred);
+        g.drawFittedText ((proc.patch.settings.glideMode == 1 ? "LEG " : "GLIDE ") + glideText (gl) + (proc.patch.settings.glideType == 1 && gl > 0.0f ? "/oct" : ""),
+                          r.toNearestInt().removeFromBottom (12), juce::Justification::centred, 1);
     }
     // vibrato hint under MOD when the wheel drives the built-in vibrato
     if (mod > 0.01f && proc.engine.wheelVibratoActive())
@@ -172,9 +174,7 @@ void KeybedSide::mouseDown (const juce::MouseEvent& e)
     if (modArea().expanded (4.0f).contains (e.position))  { if (popup) { showModMenu(); return; } drag = Drag::Mod; startVal = mod; return; }
     if (monoArea().contains (e.position))
     {
-        if (popup) { showModeMenu(); return; }
-        const int md = (int) proc.patch.settings.mode;
-        setVoiceMode (md == 0 ? lastMonoMode : 0);
+        showModeMenu();
         return;
     }
     if (glideArea().contains (e.position))
@@ -231,9 +231,9 @@ void KeybedSide::mouseDoubleClick (const juce::MouseEvent& e)
 void KeybedSide::setVoiceMode (int mode)
 {
     mode = juce::jlimit (0, 2, mode);
-    if (mode != 0) lastMonoMode = mode;
     if ((int) proc.patch.settings.mode == mode) return;
-    proc.pushUndo (mode == 0 ? "poly" : "mono");
+    proc.pushUndo (mode == 0 ? "poly" : mode == 1 ? "mono" : "legato");
+    shownMode = mode;
     { const juce::ScopedLock sl (proc.patchLock); proc.patch.settings.mode = (sg::VoiceMode) mode; }
     proc.requestCompile();
     repaint();
@@ -270,12 +270,12 @@ void KeybedSide::showGlideMenu()
 
 void KeybedSide::setGlide (float ms, bool final)
 {
-    ms = juce::jlimit (0.0f, 3000.0f, ms);
-    static bool undoPushed = false;
-    if (! undoPushed && std::abs (ms - proc.patch.settings.glideMs) > 0.01f) { proc.pushUndo ("glide"); undoPushed = true; }
+    ms = sg::boundedGlideMs (ms);
+    shownGlide = ms;
+    if (! glideUndoPushed && std::abs (ms - proc.patch.settings.glideMs) > 0.01f) { proc.pushUndo ("glide"); glideUndoPushed = true; }
     { const juce::ScopedLock sl (proc.patchLock); proc.patch.settings.glideMs = ms; }
     proc.engine.setGlideLive (ms);                     // audible while dragging, no recompile
-    if (final) undoPushed = false;
+    if (final) glideUndoPushed = false;
     repaint();
 }
 
@@ -381,8 +381,8 @@ void KeybedSide::showModeMenu()
     juce::PopupMenu m;
     const int md = (int) proc.patch.settings.mode;
     m.addItem (1, "Poly", true, md == 0);
-    m.addItem (2, "Mono (retrigger every note)", true, md == 1);
-    m.addItem (3, "Mono Legato (no retrigger while held)", true, md == 2);
+    m.addItem (2, "Mono", true, md == 1);
+    m.addItem (3, "Legato", true, md == 2);
     juce::Component::SafePointer<KeybedSide> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe] (int r) { if (safe && r > 0) safe->setVoiceMode (r - 1); });
 }

@@ -6,6 +6,7 @@
 #pragma once
 #include "BuildSystem.h"
 #include "PanelDesigner.h"
+#include "CompilerLogText.h"
 
 namespace sgui
 {
@@ -30,6 +31,7 @@ public:
     void setProductName (const juce::String& n) { nameEd.setText (n, juce::dontSendNotification); }
 
 private:
+    juce::String prepareProductPatch();
     void timerCallback() override;
     void detectToolchain();
     void loadSettings();
@@ -41,6 +43,7 @@ private:
     // ListBoxModel (problems)
     int getNumRows() override;
     void paintListBoxItem (int row, juce::Graphics&, int w, int h, bool selected) override;
+    void listBoxItemClicked (int row, const juce::MouseEvent&) override;
     void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override;
     void selectedRowsChanged (int row) override;
 
@@ -52,7 +55,8 @@ private:
     juce::TextEditor nameEd, companyEd, codeEd, versionEd;
     juce::ComboBox typeBox, configBox, genBox, jobsBox, archBox;
     juce::ToggleButton vst3Tg { "VST3" }, standaloneTg { "Standalone" }, auTg { "AU" }, lv2Tg { "LV2" }, clapTg { "CLAP" },
-                       installTg { "Install plugins" }, runAfterTg { "Run after build" }, glTg { "GPU UI" }, cleanTg { "Clean" }, ltoTg { "LTO" };
+                       installTg { "Install plugins" }, runAfterTg { "Run after build" }, glTg { "GPU UI" }, cleanTg { "Clean" }, ltoTg { "LTO" },
+                       vulkanTg { "Vulkan FFT" };
     juce::TextButton buildBtn { "Start building" }, updateBothBtn { "Update both" }, cancelBtn { "Stop build" }, exportBtn { "Export project only" },
                      openBtn { "Open folder" }, runBtn { "Run standalone" }, stopBtn { "Stop app" },
                      srcBtn { "..." }, juceBtn { "..." }, outBtn { "..." }, detectBtn { "Re-detect" }, freeBtn { "Get free compiler" }, copyLogBtn { "Copy log" }, editLayoutBtn { "Edit layout" },
@@ -63,7 +67,7 @@ private:
     bool cmakeOk = false;
 
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
-    juce::TextEditor log, runLog;
+    CompilerLogText log, runLog;
     juce::ListBox problems { "Problems", this };
     std::vector<BuildIssue> issueCache;
     juce::CodeDocument doc;

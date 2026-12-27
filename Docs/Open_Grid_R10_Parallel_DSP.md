@@ -1,0 +1,1 @@
+R10 partial update: quick DSP smoke tests use the persistent worker pool. Deep DSP remains serial because it includes deadline and CPU benchmarks. Quick callback warnings are load-dependent. Shared memory, NVMe-specific optimization, SIMD and incremental QA are not implemented. Windows build and runtime not tested.

@@ -16,6 +16,7 @@ struct ExportOptions
     bool clap = false;             // v21: CLAP through clap-juce-extensions (CMake builds)
     juce::File clapExtDir;         // clap-juce-extensions folder written into CMakeLists.txt
     bool openGL = true;
+    bool vulkanFFT = false;
     juce::File juceDir;            // written into CMakeLists.txt as the default JUCE location
 };
 

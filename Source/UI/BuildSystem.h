@@ -85,7 +85,7 @@ private:
     bool runCommand (const juce::StringArray& args, const juce::String& what);
     void addLine (const juce::String& l, bool fromTool = true);
     void setStage (const juce::String& s);
-    void collectProducts();
+    juce::Result publishProducts (const BuildSettings&);
     bool installProducts();
 
     mutable juce::CriticalSection lock;

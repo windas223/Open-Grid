@@ -2,16 +2,18 @@
 //  Spectra Grid - sequencer editor (piano roll, step lanes, MIDI drag & drop)
 // =============================================================================
 #include "SequencerEditor.h"
+#include "ProductLayout.h"
+#include "../Core/SGMusicalScale.h"
 #include "../Core/SGGenerative.h"
 #include "../Core/SGMusicalGenerator.h"
 
 namespace sgui
 {
-static const uint16_t kScaleMasksUI[] = { 0xFFF, 0xAB5, 0x5AD, 0x295, 0x4A9, 0x6AD, 0x5B5, 0x9AD, 0x6B5, 0x555 };
+static constexpr auto& kScaleMasksUI=sg::musicalscale::masks;
 static const juce::Colour kNoteCol (0xff5ee8d2), kSelCol (0xffffffff);
 
 static bool isBlackKey (int p) { const int k = p % 12; return k == 1 || k == 3 || k == 6 || k == 8 || k == 10; }
-static bool inScale (int p, uint16_t mask, int root) { return (mask >> (((p - root) % 12 + 12) % 12)) & 1; }
+static bool inScale (int p, uint16_t mask, int root) { return sg::musicalscale::contains(p,mask,root); }
 
 juce::String noteName (int pitch)
 {
@@ -848,14 +850,21 @@ void StepLanes::editAt (juce::Point<float> p, bool, bool erase)
 //==============================================================================
 //  Editor shell
 //==============================================================================
-SequencerEditor::SequencerEditor (SpectraGridProcessor& p) : proc (p)
+SequencerEditor::SequencerEditor (SpectraGridProcessor& p) : proc (p), settingsPanel(p)
 {
     addAndMakeVisible (roll);
     addChildComponent (steps);
+    addAndMakeVisible(settingsBtn);
+    addChildComponent(settingsPanel);
+    settingsBtn.setClickingTogglesState(true);
+    settingsBtn.setTooltip("Show playback, swing, humanization and generation parameters");
+    settingsBtn.onClick=[this]{settingsPanel.setVisible(settingsBtn.getToggleState());resized();};
+    settingsPanel.cellW=86; settingsPanel.cellH=78;
+    settingsBtn.setToggleState(true,juce::dontSendNotification); settingsPanel.setVisible(true);
     steps.pat = &roll.pat;
     for (auto* b : { &rollBtn, &stepBtn, &drawBtn, &selBtn, &genBtn, &toolBtn, &importBtn, &exportBtn, &closeBtn }) addAndMakeVisible (b);
     for (auto* c : { &snapBox, &lenBox, &laneBox, &playBox, &outputBox, &gridBox, &scaleBox, &rootBox }) addAndMakeVisible (c);
-    playBox.setTooltip ("External Clock advances on rising edges at Clock. Run enables playback and Reset returns to the start.");
+    playBox.setTooltip ("Connect Clock for external pulses. All other modes require Run high. Reset returns to the start.");
     outputBox.setTooltip ("Choose patch signals, generated MIDI, or generated MIDI plus the grid's voices.");
     rollBtn.setClickingTogglesState (true); stepBtn.setClickingTogglesState (true);
     rollBtn.setRadioGroupId (811); stepBtn.setRadioGroupId (811);
@@ -909,6 +918,7 @@ SequencerEditor::SequencerEditor (SpectraGridProcessor& p) : proc (p)
                 if (box.getSelectedId() <= 0) return;
                 proc.pushUndo ("Sequencer settings");
                 n->setParam (param, (float) (box.getSelectedId() - 1));
+                ++proc.patchVersion;
                 roll.scaleMask = kScaleMasksUI[juce::jlimit (0, 9, n->pi (sg::SequencerNode::pScale))];
                 roll.root = n->pi (sg::SequencerNode::pRoot);
                 steps.stepBeats = n->gridBeats();
@@ -993,6 +1003,12 @@ bool SequencerEditor::open (int id)
         b.setSelectedId (value + 1, juce::dontSendNotification);
     };
     const auto& sp = n->node->spec;
+    using P=sg::SequencerNode;
+    patternNode=n->node;
+    settingsPanel.setNode(id, {{"Playback",{P::pSpeed,P::pDirection,P::pSwing,P::pRepeat,P::pGate},col::accent},
+                               {"Pitch",{P::pTranspose,P::pOctJump,P::pKeyFollow,P::pChord,P::pStrum},col::accent2},
+                               {"Performance",{P::pVelScale,P::pHumTime,P::pHumVel,P::pDensity,P::pRatchetDecay,P::pSeed},col::warn},
+                               {"__hidden__",{P::pPlay,P::pGrid,P::pScale,P::pRoot,P::pOutput},{}}}, "Sequencer settings");
     fill (playBox, sp.params[sg::SequencerNode::pPlay], n->node->pi (sg::SequencerNode::pPlay));
     fill (outputBox, sp.params[sg::SequencerNode::pOutput], n->node->pi (sg::SequencerNode::pOutput));
     fill (gridBox, sp.params[sg::SequencerNode::pGrid], n->node->pi (sg::SequencerNode::pGrid));
@@ -1010,6 +1026,7 @@ void SequencerEditor::pull()
     if (auto* n = node())
     {
         roll.pat = n->getPattern();
+        lastPatternRevision=n->patternRevision();
         roll.sel.clear();
         roll.scaleMask = kScaleMasksUI[juce::jlimit (0, 9, n->pi (sg::SequencerNode::pScale))];
         roll.root = n->pi (sg::SequencerNode::pRoot);
@@ -1023,7 +1040,7 @@ void SequencerEditor::pull()
 void SequencerEditor::push()
 {
     const juce::ScopedLock sl (proc.patchLock);
-    if (auto* n = node()) n->setPattern (roll.pat);
+    if (auto* n = node()) { n->setPattern (roll.pat); lastPatternRevision=n->patternRevision(); ++proc.patchVersion; }
     lenBox.setText (juce::String (roll.pat.lengthBeats, 2) + " beats", juce::dontSendNotification);
 }
 
@@ -1036,6 +1053,14 @@ void SequencerEditor::timerCallback()
         if (auto* n = node())
         {
             ph = n->uiPlayhead();
+            if (auto* entry=proc.patch.find(nodeId);entry &&
+                (entry->node!=patternNode.lock() || n->patternRevision()!=lastPatternRevision))
+            {
+                // Presets, import and undo can replace the pattern (or the node) while
+                // this editor remains open. Never leave stale notes on screen.
+                patternNode=entry->node;
+                pull(); roll.repaint(); steps.repaint();
+            }
             const auto sync = [n] (juce::ComboBox& box, int param)
             {
                 const int id = n->pi (param) + 1;
@@ -1063,12 +1088,7 @@ void SequencerEditor::timerCallback()
 
 static int snapToScale (int p, uint16_t mask, int root)
 {
-    for (int d = 0; d < 12; ++d)
-    {
-        if (inScale (p - d, mask, root)) return p - d;
-        if (inScale (p + d, mask, root)) return p + d;
-    }
-    return p;
+    return sg::musicalscale::nearest(p,mask,root,0,127);
 }
 
 void SequencerEditor::generate (int which)
@@ -1158,6 +1178,7 @@ void SequencerEditor::tool (int which)
         {
             proc.pushUndo ("Pattern playback");
             seq->setParam (sg::SequencerNode::pRepeat, (float) (which - 25));
+            ++proc.patchVersion;
         }
         return;
     }
@@ -1330,9 +1351,9 @@ void SequencerEditor::paint (juce::Graphics& g)
 {
     g.fillAll (col::panel);
     g.setColour (col::text); g.setFont (uiFont (15.0f, true));
-    g.drawText (title, 12, 6, 160, 24, juce::Justification::centredLeft);
+    g.drawFittedText(title,12,4,juce::jmax(1,settingsBtn.getX()-18),22,juce::Justification::centredLeft,1,.75f);
     g.setColour (col::textDim); g.setFont (uiFont (11.0f));
-    g.drawText (juce::String ((int) roll.pat.notes.size()) + " notes  -  " + fmt (roll.pat.lengthBeats / 4.0f, 2) + " bars", 12, 26, 200, 16, juce::Justification::centredLeft);
+    g.drawFittedText(juce::String((int)roll.pat.notes.size())+" notes - "+fmt(roll.pat.lengthBeats/4.f,2)+" bars",12,26,juce::jmax(1,settingsBtn.getX()-18),juce::jmax(14,settingsBtn.getBottom()-26),juce::Justification::centredLeft,1,.75f);
     // MIDI drag handle
     auto d = dragArea.toFloat();
     g.setColour (dragHot ? col::accent.withAlpha (0.35f) : col::panel2); g.fillRoundedRectangle (d, 5.0f);
@@ -1344,31 +1365,35 @@ void SequencerEditor::paint (juce::Graphics& g)
 
 void SequencerEditor::resized()
 {
-    auto r = getLocalBounds();
-    auto top = r.removeFromTop (46).reduced (8, 8);
-    top.removeFromLeft (180);
-    closeBtn.setBounds (top.removeFromRight (64)); top.removeFromRight (8);
-    dragArea = top.removeFromRight (104); top.removeFromRight (6);
-    exportBtn.setBounds (top.removeFromRight (86)); top.removeFromRight (4);
-    importBtn.setBounds (top.removeFromRight (86)); top.removeFromRight (10);
-    rollBtn.setBounds (top.removeFromLeft (84)); stepBtn.setBounds (top.removeFromLeft (60)); top.removeFromLeft (10);
-    drawBtn.setBounds (top.removeFromLeft (50)); selBtn.setBounds (top.removeFromLeft (56)); top.removeFromLeft (10);
-    snapBox.setBounds (top.removeFromLeft (96)); top.removeFromLeft (4);
-    lenBox.setBounds (top.removeFromLeft (80)); top.removeFromLeft (4);
-    genBtn.setBounds (top.removeFromLeft (80)); top.removeFromLeft (4);
-    toolBtn.setBounds (top.removeFromLeft (60));
-    auto second = r.removeFromTop (30).reduced (8, 2);
-    modulePresetsButton.setBounds (second.removeFromRight (120)); second.removeFromRight (8);
-    playBox.setBounds (second.removeFromLeft (140)); second.removeFromLeft (4);
-    outputBox.setBounds (second.removeFromLeft (142)); second.removeFromLeft (4);
-    gridBox.setBounds (second.removeFromLeft (80)); second.removeFromLeft (4);
-    scaleBox.setBounds (second.removeFromLeft (130)); second.removeFromLeft (4);
-    rootBox.setBounds (second.removeFromLeft (60)); second.removeFromLeft (4);
-    laneBox.setBounds (second.removeFromLeft (150));
-    laneBox.setVisible (roll.isVisible());
-    r.reduce (6, 4);
-    roll.setBounds (r);
-    steps.setBounds (r);
+    auto r=getLocalBounds().reduced(8,4);
+    const float scale=juce::jmax(1.f,textScaleRef());
+    const int rowH=juce::jmax(32,juce::roundToInt(31.f*scale));
+    auto header=r.removeFromTop(juce::jmax(46,rowH));
+    closeBtn.setBounds(header.removeFromRight(juce::jmin(100,header.getWidth())).reduced(2,3));
+    modulePresetsButton.setBounds(header.removeFromRight(juce::jmin(178,header.getWidth())).reduced(2,3));
+    settingsBtn.setBounds(header.removeFromRight(juce::jmin(116,header.getWidth())).reduced(2,3));
+    int x=r.getX(), y=r.getY();
+    auto next=[&](int natural){
+        const int w=juce::jmin(r.getWidth(),juce::roundToInt(natural*scale*.9f));
+        if(x!=r.getX() && x+w>r.getRight()){ x=r.getX(); y+=rowH; }
+        auto item=juce::Rectangle<int>(x,y,w,rowH).reduced(2,2);
+        x+=w;return item;
+    };
+    auto place=[&](juce::Component& c,int natural){c.setBounds(next(natural));};
+    place(rollBtn,100);place(stepBtn,76);place(drawBtn,62);place(selBtn,70);
+    place(snapBox,116);place(lenBox,108);place(genBtn,96);place(toolBtn,78);
+    place(importBtn,106);place(exportBtn,106);dragArea=next(120);
+    place(playBox,168);place(outputBox,174);place(gridBox,96);place(scaleBox,150);place(rootBox,78);
+    laneBox.setVisible(roll.isVisible());
+    if(laneBox.isVisible()) place(laneBox,174); else laneBox.setBounds({});
+    r.setTop(juce::jmin(r.getBottom(),y+rowH+4));
+    r.reduce(2,2);
+    if(settingsPanel.isVisible()){
+        const int h=productlayout::fittedPanelHeight(r.getHeight(),settingsPanel.idealHeight(r.getWidth()),38);
+        settingsPanel.setBounds(r.removeFromBottom(h));
+        if(h>0) r.removeFromBottom(6);
+    }
+    roll.setBounds(r);steps.setBounds(r);
 }
 
 void SequencerEditor::mouseDown (const juce::MouseEvent& e) {

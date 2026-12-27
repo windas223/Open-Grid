@@ -1,0 +1,4 @@
+# DSP Lab V12 — bounded native repair
+The existing research worker checks standalone graph C++ candidates using the existing native compiler and V11 executable probe before publication. No new discovery engine or sandbox. The probe does not load the candidate library into the main process. Up to four attempts are allowed; explicit missing-semicolon diagnostics can trigger a local source repair. Failed or cancelled candidates are not published through this worker path. Host compositions and other publication paths retain their previous behavior. The stage text reports compilation and repair. A compiler must be installed.
+
+This is a limited syntax repair mechanism, not a generative C++ model. It does not repair arbitrary algorithms, establish equivalence with the reference, or prove runtime safety. The existing probe memory and execution limits remain. Full JUCE build and runtime testing have not been performed. The standalone repair unit test passed with g++.

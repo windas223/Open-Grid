@@ -58,9 +58,9 @@ struct HarmonicSeparator {
                 const float den=magnitude[k-1]-2*m+magnitude[k+1];
                 const float bin=k+(std::abs(den)>1e-9f?std::clamp(.5f*(magnitude[k-1]-magnitude[k+1])/den,-.5f,.5f):0.f);
                 float best=1.6f, age=0.f;
-                for(int j=std::max(1,k-2);j<=std::min(N/2-1,k+2);++j){
-                    const float d=std::abs(trackedBin[j]-bin);
-                    if(trackedAge[j]>0 && d<best){best=d;age=trackedAge[j];}
+                for(int binIndex=std::max(1,k-2);binIndex<=std::min(N/2-1,k+2);++binIndex){
+                    const float d=std::abs(trackedBin[binIndex]-bin);
+                    if(trackedAge[binIndex]>0 && d<best){best=d;age=trackedAge[binIndex];}
                 }
                 nextBin[k]=bin; nextAge[k]=std::min(8.f,age+1.f);
             }
@@ -72,16 +72,16 @@ struct HarmonicSeparator {
                 std::array<int,16> family{}; family[0]=k; int count=1;
                 for(int h=2;h<=16 && h*bin<N/2-2;++h){
                     const int center=int(std::round(h*bin)); int match=-1; float best=1.25f;
-                    for(int j=std::max(1,center-1);j<=std::min(N/2-1,center+1);++j){
-                        const float d=std::abs(trackedBin[j]-h*bin);
-                        if(trackedAge[j]>=2.f && magnitude[j]>.015f*m && d<best){best=d;match=j;}
+                    for(int binIndex=std::max(1,center-1);binIndex<=std::min(N/2-1,center+1);++binIndex){
+                        const float d=std::abs(trackedBin[binIndex]-h*bin);
+                        if(trackedAge[binIndex]>=2.f && magnitude[binIndex]>.015f*m && d<best){best=d;match=binIndex;}
                     }
                     if(match>=0) family[count++]=match;
                 }
                 if(count<2) continue;
                 const float confidence=std::min(1.f,(count-1)*.25f)*std::min(1.f,trackedAge[k]/4.f);
-                for(int i=0;i<count;++i) for(int j=std::max(0,family[i]-1);j<=std::min(N/2,family[i]+1);++j)
-                    harmonic[j]=std::max(harmonic[j],confidence);
+                for(int i=0;i<count;++i) for(int binIndex=std::max(0,family[i]-1);binIndex<=std::min(N/2,family[i]+1);++binIndex)
+                    harmonic[binIndex]=std::max(harmonic[binIndex],confidence);
             }
             for(int k=0;k<=N/2;++k){
                 float m=std::sqrt(std::norm(a[k])+std::norm(b[k]));
@@ -99,10 +99,10 @@ struct HarmonicSeparator {
                 if(spectralCount>0) {
                     auto left=a[k],right=b[k];
                     const float hz=std::max(1.f,k*sampleRate/N);
-                    for(int j=0;j<spectralCount;++j) {
-                        const auto& band=spectralBands[j];
-                        const float x=band.q*(hz/band.freq-band.freq/hz);
-                        const float weight=1.f/(1.f+x*x);
+                    for(int binIndex=0;binIndex<spectralCount;++binIndex) {
+                        const auto& band=spectralBands[binIndex];
+                        const float bandOffset=band.q*(hz/band.freq-band.freq/hz);
+                        const float weight=1.f/(1.f+bandOffset*bandOffset);
                         if(weight<.001f) continue;
                         auto u=left,v=right;
                         if(band.channel==1||band.channel==2){u=(left+right)*.5f;v=(left-right)*.5f;}

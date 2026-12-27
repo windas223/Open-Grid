@@ -1,0 +1,7 @@
+{
+  "version": 5,
+  "configurePresets": [
+    {"name": "zed-debug", "generator": "Ninja", "binaryDir": "${sourceDir}/Builds/Zed/Debug", "cacheVariables": {"CMAKE_BUILD_TYPE": "Debug"}},
+    {"name": "zed-release", "inherits": "zed-debug", "binaryDir": "${sourceDir}/Builds/Zed/Release", "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}}
+  ]
+}

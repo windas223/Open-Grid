@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<SpectraGridPatch version="1" name="Sampler Keys">
+  <Settings voices="8" mode="0" glide="0.0" bend="2.0" mpe="0" mpeBend="48.0"
+            block="32" threads="-1" mt="1" guard="1"/>
+  <Node id="1" type="sampler" x="0.0" y="0.0" global="0">
+    <P n="Tune" v="0.0"/>
+    <P n="Fine" v="0.0"/>
+    <P n="Level" v="1.0"/>
+    <P n="Root" v="60.0"/>
+    <P n="Start" v="0.0"/>
+    <P n="End" v="1.0"/>
+    <P n="Loop" v="0.0"/>
+    <P n="Loop Start" v="0.25"/>
+    <P n="Loop End" v="0.8999999761581421"/>
+    <P n="Crossfade" v="0.05000000074505806"/>
+    <P n="Reverse" v="0.0"/>
+    <P n="Key Track" v="1.0"/>
+    <P n="Interp" v="2.0"/>
+    <P n="Velocity" v="0.5"/>
+    <P n="Attack" v="1.0"/>
+    <P n="Release" v="150.0"/>
+    <P n="FM Amt" v="0.0"/>
+    <P n="FM Mode" v="0.0"/>
+  </Node>
+  <Node id="2" type="eq3" x="236.0" y="84.0" global="1">
+    <P n="Low Gain" v="0.0"/>
+    <P n="Low Freq" v="120.0"/>
+    <P n="Mid Gain" v="0.0"/>
+    <P n="Mid Freq" v="1200.0"/>
+    <P n="Mid Q" v="0.800000011920929"/>
+    <P n="High Gain" v="0.0"/>
+    <P n="High Freq" v="7000.0"/>
+    <P n="Output" v="0.0"/>
+  </Node>
+  <Node id="3" type="chorus" x="472.0" y="84.0" global="1">
+    <P n="Rate" v="0.800000011920929"/>
+    <P n="Depth" v="0.5"/>
+    <P n="Delay" v="8.0"/>
+    <P n="Mix" v="0.300000011920929"/>
+    <P n="Feedback" v="0.0"/>
+  </Node>
+  <Node id="4" type="reverb" x="708.0" y="84.0" global="1">
+    <P n="Predelay" v="15.0"/>
+    <P n="Size" v="1.0"/>
+    <P n="Decay" v="2.5"/>
+    <P n="Damping" v="0.449999988079071"/>
+    <P n="Unused" v="0.0"/>
+    <P n="Mix" v="0.2199999988079071"/>
+    <P n="Width" v="1.0"/>
+    <P n="Modulation" v="0.300000011920929"/>
+    <P n="Low Cut" v="80.0"/>
+  </Node>
+  <Node id="5" type="audio_out" x="944.0" y="108.0" global="1">
+    <P n="Gain" v="0.0"/>
+  </Node>
+  <Cable s="1" sp="0" d="2" dp="0"/>
+  <Cable s="2" sp="0" d="3" dp="0"/>
+  <Cable s="3" sp="0" d="4" dp="0"/>
+  <Cable s="4" sp="0" d="5" dp="0"/>
+  <SGPanel w="944" h="484" bg="ff15181e" title="Sampler Keys" next="26">
+    <W id="1" t="6" x="16" y="64" w="216" h="128" label="Sampler" col="ffff6b6b"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="2" t="0" x="24" y="92" w="50" h="92" label="Start" col="ffff6b6b"
+       sv="1" b0k="2" b0m="0" b0n="1" b0p="4" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="3" t="0" x="74" y="92" w="50" h="92" label="Level" col="ffff6b6b"
+       sv="1" b0k="2" b0m="0" b0n="1" b0p="2" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="4" t="0" x="124" y="92" w="50" h="92" label="Root" col="ffff6b6b"
+       sv="1" b0k="2" b0m="0" b0n="1" b0p="3" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="5" t="0" x="174" y="92" w="50" h="92" label="End" col="ffff6b6b"
+       sv="1" b0k="2" b0m="0" b0n="1" b0p="5" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="6" t="6" x="248" y="64" w="216" h="128" label="Channel EQ"
+       col="ff9c88ff" sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0"
+       b1m="0" b1n="-1" b1p="0"/>
+    <W id="7" t="0" x="256" y="92" w="50" h="92" label="Low Gain" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="2" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="8" t="0" x="306" y="92" w="50" h="92" label="Low Freq" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="2" b0p="1" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="9" t="0" x="356" y="92" w="50" h="92" label="Mid Gain" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="2" b0p="2" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="10" t="0" x="406" y="92" w="50" h="92" label="Mid Freq" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="2" b0p="3" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="11" t="6" x="480" y="64" w="216" h="128" label="Chorus" col="ff9c88ff"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="12" t="0" x="488" y="92" w="50" h="92" label="Rate" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="3" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="13" t="0" x="538" y="92" w="50" h="92" label="Depth" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="3" b0p="1" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="14" t="0" x="588" y="92" w="50" h="92" label="Delay" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="3" b0p="2" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="15" t="0" x="638" y="92" w="50" h="92" label="Mix" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="3" b0p="3" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="16" t="6" x="712" y="64" w="216" h="128" label="Reverb" col="ff9c88ff"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="17" t="0" x="720" y="92" w="50" h="92" label="Decay" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="4" b0p="2" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="18" t="0" x="770" y="92" w="50" h="92" label="Predelay" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="4" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="19" t="0" x="820" y="92" w="50" h="92" label="Size" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="4" b0p="1" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="20" t="0" x="870" y="92" w="50" h="92" label="Damping" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="4" b0p="3" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="21" t="4" x="16" y="208" w="220" h="160" label="Perform"
+       col="ff9c88ff" sv="1" b0k="1" b0m="0" b0n="-1" b0p="0" b1k="1"
+       b1m="1" b1n="-1" b1p="0"/>
+    <W id="22" t="7" x="252" y="208" w="644" h="160" label="OUTPUT"
+       col="ff4fd1c5" sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0"
+       b1m="0" b1n="-1" b1p="0"/>
+    <W id="23" t="9" x="910" y="208" w="18" h="160" label="" col="ff4fd1c5"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="24" t="5" x="16" y="14" w="520" h="36" label="SAMPLER KEYS"
+       col="ffd8dde4" sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0"
+       b1m="0" b1n="-1" b1p="0"/>
+    <W id="25" t="8" x="16" y="384" w="912" h="84" label="" col="ff4fd1c5"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+  </SGPanel>
+</SpectraGridPatch>

@@ -343,7 +343,7 @@ inline double explainScore (const std::vector<float>& pb, const Decoded& d)
 {
     const int F = (int) pb.size();
     if (d.beats.size() < 3) return 0.0;
-    std::vector<uint8_t> near ((size_t) F, 0);
+    std::vector<uint8_t> near ((size_t) F, uint8_t{0});
     double P = 0;
     for (double b : d.beats)
     {

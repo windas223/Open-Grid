@@ -253,25 +253,41 @@ void PluginHost::run()
 }
 
 //==============================================================================
-class PluginWindow : public juce::DocumentWindow, private juce::MenuBarModel
+class PluginWindow : public juce::DocumentWindow, private juce::MenuBarModel, private juce::Timer
 {
 public:
     PluginWindow (const juce::String& title, juce::AudioProcessorEditor* ed, std::function<void()> onClose, juce::AudioPluginInstance* inst = nullptr)
-        : juce::DocumentWindow (title, juce::Colour (0xff11141b), juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton),
+        : juce::DocumentWindow (title, juce::Colour (0xff11141b), juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton | juce::DocumentWindow::maximiseButton),
           closeFn (std::move (onClose)), plugin (inst)
     {
         setUsingNativeTitleBar (true);
         // the plugin's presets (CLAP preset discovery, VST3 programs) as a menu above the plugin
         if (plugin != nullptr && plugin->getNumPrograms() > 1) setMenuBar (this, 22);
         setContentOwned (ed, true);
-        setResizable (ed->isResizable(), false);
+        resizeEnabled = ed->isResizable();
+        setResizable (resizeEnabled, false);
         centreWithSize (juce::jmax (200, ed->getWidth()), juce::jmax (80, ed->getHeight()));
         setAlwaysOnTop (true);
         setVisible (true);
+        startTimerHz (10); // CLAP may discover resize support after native attachment.
     }
-    ~PluginWindow() override { setMenuBar (nullptr); }
-    void closeButtonPressed() override { if (closeFn) juce::MessageManager::callAsync (closeFn); }
+    void requestExpanded() { expandPending = true; timerCallback(); }
+    ~PluginWindow() override { stopTimer(); setMenuBar (nullptr); }
+    void closeButtonPressed() override
+    {
+        juce::Component::SafePointer<PluginWindow> safe (this);
+        juce::MessageManager::callAsync ([safe] { if (safe && safe->closeFn) { auto fn = safe->closeFn; fn(); } });
+    }
 private:
+    void timerCallback() override
+    {
+        auto* ed = dynamic_cast<juce::AudioProcessorEditor*> (getContentComponent());
+        if (ed == nullptr) return;
+        const bool canResize = ed->isResizable();
+        if (canResize != resizeEnabled) { resizeEnabled = canResize; setResizable (canResize, false); }
+        if (expandPending && canResize) { expandPending = false; setFullScreen (true); }
+    }
+    bool expandPending = false, resizeEnabled = false;
     juce::StringArray getMenuBarNames() override { return { "Presets" }; }
     juce::PopupMenu getMenuForIndex (int, const juce::String&) override
     {
@@ -375,14 +391,15 @@ juce::String HostedPluginNode::mapName (int slot) const
     return idx >= 0 && idx < names.size() ? names[idx] : juce::String ("not mapped");
 }
 
-void HostedPluginNode::openEditorWindow()
+void HostedPluginNode::openEditorWindow (bool expanded)
 {
     auto* i = instance();
     if (i == nullptr) return;
-    if (window != nullptr) { window->toFront (true); return; }
+    if (window != nullptr) { if (expanded) static_cast<PluginWindow*> (window.get())->requestExpanded(); window->toFront (true); return; }
     juce::AudioProcessorEditor* ed = i->hasEditor() ? i->createEditorAndMakeActive() : nullptr;
     if (ed == nullptr) ed = new juce::GenericAudioProcessorEditor (*i);
     window = std::make_unique<PluginWindow> (desc.name + "  -  Open Grid", ed, [this] { closeEditorWindow(); }, i);
+    if (expanded) static_cast<PluginWindow*> (window.get())->requestExpanded();
 }
 
 void HostedPluginNode::closeEditorWindow()
@@ -445,11 +462,11 @@ void HostedPluginNode::process (const sg::Ctx& c, const float* const* in, float*
     }
     {   // transport for the plugin (VST3 and CLAP read it from the play head)
         auto& pos = h->head.pos;
-        const double sr = c.sr > 0 ? (double) c.sr : 48000.0;
+        const double transportRate = c.sr > 0 ? (double) c.sr : 48000.0;
         pos.setBpm (c.gi->bpm);
         pos.setPpqPosition (c.gi->ppq);
         pos.setTimeInSamples (c.gi->sampleCounter);
-        pos.setTimeInSeconds ((double) c.gi->sampleCounter / sr);
+        pos.setTimeInSeconds ((double) c.gi->sampleCounter / transportRate);
         pos.setIsPlaying (c.gi->playing);
         pos.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 });
         pos.setPpqPositionOfLastBarStart (std::floor (c.gi->ppq / 4.0) * 4.0);

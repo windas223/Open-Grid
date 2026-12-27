@@ -84,7 +84,7 @@ inline void analyse (Model& m, const float* l, const float* r, int len, double s
     if ((int) pk.size() > kP) pk.resize (kP);
     std::sort (pk.begin(), pk.end(), [] (const Pk& x, const Pk& y) { return x.hz < y.hz; });
     m.n = (int) pk.size();
-    std::vector<char> used ((size_t) N / 2 + 1, 0);
+    std::vector<char> used ((size_t) N / 2 + 1, char{0});
     for (int i = 0; i < m.n; ++i)
     {
         const auto& p = pk[(size_t) i];

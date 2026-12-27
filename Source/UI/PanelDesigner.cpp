@@ -1,9 +1,11 @@
+#include "ModuleDisplay.h"
 // =============================================================================
 //  Spectra Grid - PANEL tab: front-panel designer / performance UI (v7)
 // =============================================================================
 #include <cstring>
 #include "CodeView.h"
 #include "PanelDesigner.h"
+#include "../Core/SGPanelFFT.h"
 #include "../Core/SGUiLab.h"
 #include "BuildSystem.h"
 #include "ModuleEditors.h"
@@ -28,21 +30,13 @@ public:
         : juce::MidiKeyboardComponent (state, juce::MidiKeyboardComponent::horizontalKeyboard)
     { clearKeyMappings(); }
 
-    bool editMode = false, locked = false;
-    std::function<void()> onLockBadge;
+    std::function<bool (juce::Point<float>)> hitsBadge;
 
-    void mouseDown (const juce::MouseEvent& e) override
+    bool hitTest (int x, int y) override
     {
-        // The existing canvas padlock sits at the keyboard's top-right. Keep that
-        // small hit target usable while the locked keyboard itself plays notes.
-        const auto p = e.position;
-        if (editMode && locked && p.x >= (float) getWidth() - 50.0f && p.x <= (float) getWidth() - 26.0f
-            && p.y >= 2.0f && p.y <= 27.0f && onLockBadge)
-        {
-            onLockBadge();
-            return;
-        }
-        juce::MidiKeyboardComponent::mouseDown (e);
+        // Let the canvas handle the real, zoom-dependent padlock rectangle.
+        if (hitsBadge && hitsBadge ((getPosition() + juce::Point<int> (x, y)).toFloat())) return false;
+        return juce::MidiKeyboardComponent::hitTest (x, y);
     }
 };
 }
@@ -211,6 +205,7 @@ float linkToControl (const Binding& b, float t) noexcept
 void PanelModel::widgetToXml (const PanelWidget& wd, juce::XmlElement& e)
 {
     e.setAttribute ("id", wd.id); e.setAttribute ("t", (int) wd.type);
+    if (wd.moduleCardNode >= 0) e.setAttribute ("moduleCardNode", wd.moduleCardNode);
     e.setAttribute ("x", wd.r.getX()); e.setAttribute ("y", wd.r.getY()); e.setAttribute ("w", wd.r.getWidth()); e.setAttribute ("h", wd.r.getHeight());
     e.setAttribute ("label", wd.label); e.setAttribute ("col", wd.colour.toString()); e.setAttribute ("sv", wd.showValue ? 1 : 0);
     e.setAttribute ("tcol", wd.textColour.toString()); e.setAttribute ("st", wd.style); e.setAttribute ("fs", wd.fontSize);
@@ -243,6 +238,7 @@ PanelWidget PanelModel::widgetFromXml (const juce::XmlElement& e)
 {
     PanelWidget wd;
     wd.id = e.getIntAttribute ("id"); wd.type = (WType) juce::jlimit (0, (int) WType::Num - 1, e.getIntAttribute ("t"));
+    wd.moduleCardNode = e.getIntAttribute ("moduleCardNode", -1);
     wd.r = { e.getIntAttribute ("x"), e.getIntAttribute ("y"), e.getIntAttribute ("w"), e.getIntAttribute ("h") };
     wd.label = e.getStringAttribute ("label"); wd.colour = juce::Colour::fromString (e.getStringAttribute ("col", "ff4fd1c5"));
     wd.showValue = e.getIntAttribute ("sv", 1) != 0;
@@ -282,6 +278,30 @@ PanelWidget PanelModel::widgetFromXml (const juce::XmlElement& e)
     return wd;
 }
 
+std::set<int> PanelModel::placedModules() const
+{
+    std::set<int> result;
+    for (const auto& widget : widgets)
+    {
+        if (widget.moduleCardNode < 0) continue;
+        if (widget.type == WType::Group) result.insert (widget.moduleCardNode);
+        if (widget.type == WType::ModuleView && widget.b[0].kind == 2 && widget.b[0].node >= 0)
+            result.insert (widget.b[0].node);
+    }
+    return result;
+}
+
+bool PanelModel::layoutLocked (const PanelWidget& widget) const noexcept
+{
+    if (widget.locked) return true;
+    if (widget.type == WType::Group) return false;
+    // Module cards use geometric membership, as in the code-badge lookup.
+    for (const auto& group : widgets)
+        if (group.type == WType::Group && group.locked && group.r.contains (widget.r.getCentre()) && onPage (group))
+            return true;
+    return false;
+}
+
 bool PanelModel::onPage (const PanelWidget& panelWidget) const noexcept
 {
     const PanelWidget* current = &panelWidget;
@@ -300,6 +320,7 @@ bool PanelModel::onPage (const PanelWidget& panelWidget) const noexcept
 std::unique_ptr<juce::XmlElement> PanelModel::toXml() const
 {
     auto x = std::make_unique<juce::XmlElement> ("SGPanel");
+    x->setAttribute ("cardLinks", true);
     x->setAttribute ("w", w); x->setAttribute ("h", h); x->setAttribute ("grid", grid);
     x->setAttribute ("bg", bg.toString()); x->setAttribute ("title", title); x->setAttribute ("next", nextId);
     if (observedModules)
@@ -355,6 +376,21 @@ void PanelModel::fromXml (const juce::XmlElement& x)
     {
         widgets.push_back (widgetFromXml (*e));
         nextId = std::max (nextId, widgets.back().id + 1);
+    }
+    if (x.getBoolAttribute ("cardLinks", false)) return;
+    // Older generated cards put the first bound control immediately after the frame.
+    for (auto& card : widgets)
+    {
+        if (card.moduleCardNode >= 0) continue;
+        if (card.type == WType::ModuleView && card.showLabel && card.b[0].kind == 2)
+            card.moduleCardNode = card.b[0].node;
+        if (card.type != WType::Group || card.label.isEmpty()) continue;
+        if (const auto* first = find (card.id + 1); first && first->page == card.page
+            && first->tabGroup == card.tabGroup && first->b[0].kind == 2
+            && first->colour == card.colour && card.r.contains (first->r)
+            && first->r.getX() == card.r.getX() + 8
+            && (first->r.getY() == card.r.getY() + 29 || first->r.getY() == card.r.getY() + 30))
+            card.moduleCardNode = first->b[0].node;
     }
 }
 
@@ -805,9 +841,12 @@ void PanelCanvas::drawWidget (juce::Graphics& g, const PanelWidget& w, bool sele
             g.drawText (w.label, r, w.style == 1 ? juce::Justification::centred : w.style == 2 ? juce::Justification::centredRight : juce::Justification::centredLeft, true);
             break;
         case WType::Group:
-            g.setColour (juce::Colours::white.withAlpha (0.03f)); g.fillRoundedRectangle (r, 10.0f);
-            g.setColour (c.withAlpha (0.55f)); g.drawRoundedRectangle (r, 10.0f, 1.2f);
-            g.setColour (c); g.fillRoundedRectangle (r.getX() + 12.0f, r.getY() - 1.0f, 26.0f, 3.0f, 1.5f);
+            if (w.moduleCardNode < 0)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.03f)); g.fillRoundedRectangle (r, 10.0f);
+                g.setColour (c.withAlpha (0.55f)); g.drawRoundedRectangle (r, 10.0f, 1.2f);
+                g.setColour (c); g.fillRoundedRectangle (r.getX() + 12.0f, r.getY() - 1.0f, 26.0f, 3.0f, 1.5f);
+            }
             if (lab) { g.setFont (uiFont (fs, true)); g.setColour (tc); g.drawText (w.label.toUpperCase(), r.reduced (12.0f, 6.0f).removeFromTop (fs + 4.0f), juce::Justification::centredLeft, true); }
             break;
         case WType::Rect:
@@ -865,11 +904,13 @@ void PanelCanvas::drawWidget (juce::Graphics& g, const PanelWidget& w, bool sele
         case WType::Spectrum:
         {
             g.setColour (juce::Colour (0xff0e1014)); g.fillRoundedRectangle (r, 8.0f);
-            constexpr int N = 2048;
-            float buf[N]; owner.proc.engine.outputRing.readLatest (buf, N);
+            const int N = owner.fftWorker ? 4096 : 2048;
+            float buf[4096]; owner.proc.engine.outputRing.readLatest (buf, N);
             std::vector<std::complex<float>> f (N);
             for (int i = 0; i < N; ++i) f[(size_t) i] = { buf[i] * (0.5f - 0.5f * std::cos (6.2831853f * (float) i / (float) N)), 0.0f };
-            sg::FFT::get (N).perform (f.data(), false);
+            if (! owner.fftWorker || owner.fftWorker->submit (nullptr, (uint64_t) owner.proc.engine.blockStamp.load(), f)
+                                         != sg::vulkan::PanelWorker::Status::ready)
+                sg::FFT::get (N).perform (f.data(), false);
             auto gr = r.reduced (6.0f, 6.0f);
             g.setColour (juce::Colours::white.withAlpha (0.05f));
             for (float fq : { 100.0f, 1000.0f, 10000.0f }) g.drawVerticalLine ((int) graphs::freqToX (fq, gr), gr.getY(), gr.getBottom());
@@ -988,7 +1029,16 @@ void PanelCanvas::drawWidget (juce::Graphics& g, const PanelWidget& w, bool sele
                     else if (gd.kind != graphs::Kind::None)
                     {
                         const int hot = (op == Op::Graph && active == w.id) ? handle : -1;
-                        graphs::draw (g, rr.reduced (4.0f, 2.0f).withTrimmedBottom (2.0f), *n->node, gd, c, hot);
+                        const auto plot = graphArea (w);
+                        graphs::draw (g, plot, *n->node, gd, c, hot, 1.0f, owner.fftWorker.get());
+                        auto extra = rr.reduced (4.0f, 2.0f).withTrimmedBottom (2.0f);
+                        if (owner.gridDisplay && extra.getBottom() > plot.getBottom() + 8.0f)
+                            owner.gridDisplay (g, *n, extra.withTop (plot.getBottom() + 4.0f));
+                        drawn = true;
+                    }
+                    else if (owner.gridDisplay && ((n->node->fxAudio && (n->node->spec.editor.empty() || n->node->spec.editor == "juce_dsp")) || graphs::hasSecondaryDisplay(n->node->spec.editor,gd.kind)))
+                    {
+                        owner.gridDisplay (g, *n, rr.reduced (4.0f, 2.0f));
                         drawn = true;
                     }
                     else if (hasEditorView (*n->node))
@@ -1112,7 +1162,8 @@ void PanelCanvas::drawWidget (juce::Graphics& g, const PanelWidget& w, bool sele
     if (owner.editMode && ! owner.previewing)
     {
         g.setColour (selected ? col::select : juce::Colours::white.withAlpha (0.07f));
-        g.drawRect (r, selected ? 1.5f : 1.0f);
+        if (selected || (w.moduleCardNode < 0 && w.type != WType::ModuleView))
+            g.drawRect (r, selected ? 1.5f : 1.0f);
         if (needsBinding (w.type) && w.b[0].kind == 0 && (selected || w.type != WType::ModuleView))
         {
             g.setColour (col::warn.withAlpha (selected ? 1.0f : 0.6f)); g.setFont (uiFont (9.5f));
@@ -1233,6 +1284,8 @@ void PanelCanvas::syncAccessibilityWidgets()
 
 void PanelCanvas::paint (juce::Graphics& g)
 {
+    owner.moduleDisplayAnimated = false;
+    graphs::setBlockStamp (owner.proc.engine.blockStamp.load (std::memory_order_relaxed));
     auto& m = owner.model;
     auto b = getLocalBounds().toFloat();
     g.setGradientFill (juce::ColourGradient (m.bg.brighter (0.08f), 0, 0, m.bg.darker (0.25f), 0, b.getBottom(), false));
@@ -1282,7 +1335,7 @@ void PanelCanvas::paintOverChildren (juce::Graphics& g)
     // resize handles
     if (owner.sel.size() == 1)
         if (auto* w = owner.model.find (*owner.sel.begin()))
-            if (! w->locked)
+            if (! owner.model.layoutLocked (*w))
             {
                 const auto r = w->r.toFloat();
                 const float hs = 7.0f * px;
@@ -1554,7 +1607,8 @@ void PanelCanvas::updateCodeBadges()
 bool PanelCanvas::lockBadgeVisible (const PanelWidget& w) const
 {
     if (! owner.editMode || owner.previewing || ! owner.model.onPage (w)) return false;
-    return w.locked || owner.isSelected (w.id) || w.id == hoverWidget;
+    if (w.locked) return true;
+    return (owner.isSelected (w.id) || w.id == hoverWidget) && ! owner.model.layoutLocked (w);
 }
 
 juce::Rectangle<int> PanelCanvas::headerArea (const PanelWidget& w) const
@@ -1624,7 +1678,7 @@ juce::Rectangle<float> PanelCanvas::deleteBadge() const
     if (! owner.editMode || owner.sel.empty()) return {};
     juce::Rectangle<int> bb;
     bool anyUnlocked = false;
-    for (int id : owner.sel) if (auto* w = owner.model.find (id)) { bb = bb.isEmpty() ? w->r : bb.getUnion (w->r); anyUnlocked |= ! w->locked; }
+    for (int id : owner.sel) if (auto* w = owner.model.find (id)) { bb = bb.isEmpty() ? w->r : bb.getUnion (w->r); anyUnlocked |= ! owner.model.layoutLocked (*w); }
     if (bb.isEmpty() || ! anyUnlocked) return {};
     const float px = 1.0f / std::max (0.05f, owner.viewScale());
     const float d = 18.0f * px;
@@ -1660,7 +1714,7 @@ int PanelCanvas::handleAt (juce::Point<int> p) const
 {
     if (owner.sel.size() != 1) return -1;
     auto* w = owner.model.find (*owner.sel.begin());
-    if (! w || w->locked) return -1;
+    if (! w || owner.model.layoutLocked (*w)) return -1;
     const auto r = w->r.toFloat();
     const float hs = 9.0f / std::max (0.05f, owner.viewScale());
     const juce::Point<float> pts[8] = { r.getTopLeft(), { r.getCentreX(), r.getY() }, r.getTopRight(), { r.getRight(), r.getCentreY() },
@@ -1673,7 +1727,18 @@ juce::Rectangle<float> PanelCanvas::graphArea (const PanelWidget& w) const
 {
     auto rr = w.r.toFloat();
     if (w.showLabel && w.label.isNotEmpty()) rr.removeFromTop (juce::jlimit (6.0f, 96.0f, w.fontSize) + 6.0f);
-    return rr.reduced (4.0f, 2.0f).withTrimmedBottom (2.0f);
+    auto plot = rr.reduced (4.0f, 2.0f).withTrimmedBottom (2.0f);
+    // Keep graph drawing and handle hit testing in the same coordinates.
+    if (owner.gridDisplay && plot.getHeight() >= 80.0f)
+        if (auto* n = owner.proc.patch.find (w.b[0].node))
+        {
+            const auto& sp = n->node->spec;
+            const auto& gd = graphs::graphFor (sp);
+            if (gd.kind != graphs::Kind::None && graphs::hasSecondaryDisplay (sp.editor, gd.kind)
+                && ! modern::handles (sp.editor) && codeview::displayHeight (*n->node) <= 0)
+                plot.setHeight (juce::jlimit (0.35f * plot.getHeight(), 0.65f * plot.getHeight(), (float) graphs::graphHeight (gd)));
+        }
+    return plot;
 }
 
 void PanelCanvas::applySmartGuides (juce::Rectangle<int>& r, bool resize, int h)
@@ -1684,7 +1749,7 @@ void PanelCanvas::applySmartGuides (juce::Rectangle<int>& r, bool resize, int h)
     std::vector<int> cx { 0, owner.model.w / 2, owner.model.w }, cy { 0, owner.model.h / 2, owner.model.h };
     for (auto& w : owner.model.widgets)
     {
-        if (owner.isSelected (w.id)) continue;
+        if (owner.isSelected (w.id) || (! resize && startRects.count (w.id))) continue;
         cx.insert (cx.end(), { w.r.getX(), w.r.getCentreX(), w.r.getRight() });
         cy.insert (cy.end(), { w.r.getY(), w.r.getCentreY(), w.r.getBottom() });
     }
@@ -1730,6 +1795,20 @@ void PanelCanvas::mouseDown (const juce::MouseEvent& e)
         op = Op::Pan; panStart = owner.pan; owner.fit = false;
         startPos = e.getEventRelativeTo (&owner).getPosition();
         return;
+    }
+    if (owner.productOnly && ! owner.editMode && e.mods.isPopupMenu())
+    {
+        if (const auto* w = m.find (widgetAt (e.getPosition())))
+        {
+            const int id = w->moduleCardNode >= 0 ? w->moduleCardNode :
+                ((w->b[0].kind == 2 || w->b[0].kind == 3) ? w->b[0].node : -1);
+            if (id >= 0)
+            {
+                showRandomMenu (owner.proc, id, this, [safe = juce::Component::SafePointer<PanelCanvas> (this)]
+                { if (safe) { safe->owner.proc.finishUndoEdit(); safe->repaint(); } });
+                return;
+            }
+        }
     }
     if (owner.editMode)
     {
@@ -1830,6 +1909,11 @@ void PanelCanvas::mouseDown (const juce::MouseEvent& e)
             owner.deleteSelected();
             return;
         }
+        if (auto* hit = m.find (widgetAt (e.getPosition())); hit && m.layoutLocked (*hit))
+        {
+            beginPlayGesture (e);
+            return;
+        }
         handle = handleAt (e.getPosition());
         if (handle >= 0)
         {
@@ -1856,20 +1940,48 @@ void PanelCanvas::mouseDown (const juce::MouseEvent& e)
             if (! additive) owner.selectSet ({});
             return;
         }
-        if (e.mods.isShiftDown() || e.mods.isCommandDown())
+        if (e.mods.isShiftDown() || e.mods.isCommandDown() || e.mods.isCtrlDown())
         {
             if (owner.isSelected (active)) { auto s = owner.sel; s.erase (active); owner.selectSet (s); active = -1; return; }
             owner.select (active, true);
         }
         else if (! owner.isSelected (active)) owner.select (active);
         else { owner.primary = active; owner.refreshProps(); }
-        if (e.mods.isAltDown()) { owner.duplicateSelected(); pushedUndo = true; }   // alt-drag = copy
+        // Capture membership once, before moving across other cards. Keep the
+        // selection on the headers so modifier-click can toggle entire cards.
+        auto moving = owner.sel;
+        for (int id : owner.sel)
+        {
+            const auto* card = m.find (id);
+            if (! card || card->type != WType::Group || card->moduleCardNode < 0 || card->locked) continue;
+            for (const auto& child : m.widgets)
+            {
+                if (child.type == WType::Group || child.moduleCardNode >= 0
+                    || child.page != card->page || child.tabGroup != card->tabGroup
+                    || child.tabIndex != card->tabIndex || ! card->r.contains (child.r.getCentre())) continue;
+                const auto& binding = child.b[0];
+                if ((binding.kind == 2 || binding.kind == 3) && binding.node != card->moduleCardNode) continue;
+                moving.insert (child.id);
+            }
+        }
+        if (e.mods.isAltDown())
+        {
+            owner.selectSet (moving);
+            owner.duplicateSelected();
+            moving = owner.sel;
+            pushedUndo = true;
+        }
         startRects.clear();
-        for (int id : owner.sel) if (auto* w = m.find (id)) if (! w->locked) startRects[id] = w->r;
+        for (int id : moving) if (auto* w = m.find (id)) if (! m.layoutLocked (*w)) startRects[id] = w->r;
         op = startRects.empty() ? Op::None : Op::Move;
         return;
     }
-    // ---- play mode
+    beginPlayGesture (e);
+}
+
+void PanelCanvas::beginPlayGesture (const juce::MouseEvent& e)
+{
+    auto& m = owner.model;
     active = widgetAt (e.getPosition());
     auto* w = m.find (active);
     if (! w) return;
@@ -2188,14 +2300,20 @@ void PanelCanvas::mouseDoubleClick (const juce::MouseEvent& e)
     const int id = widgetAt (e.getPosition());
     auto* w = owner.model.find (id);
     if (w == nullptr) { if (owner.editMode) owner.showQuickAdd (e.getPosition()); return; }
-    if (owner.editMode)
+    const bool editing = owner.editMode && ! owner.model.layoutLocked (*w);
+    if (editing)
         if (auto ha = headerArea (*w); !ha.isEmpty() && ha.contains (e.getPosition())) { startRename (w->id); return; }
+    if (! owner.editMode && w->type == WType::Group && w->moduleCardNode >= 0 && owner.onOpenModuleEditor)
+    {
+        owner.onOpenModuleEditor (w->moduleCardNode);
+        return;
+    }
     if (w->type == WType::ModuleView && w->b[0].kind == 2 && owner.onOpenModuleEditor)
     {
         owner.onOpenModuleEditor (w->b[0].node);
         return;
     }
-    if (owner.editMode && needsBinding (w->type)) owner.chooseBinding (0);
+    if (editing && needsBinding (w->type)) owner.chooseBinding (0);
 }
 
 void PanelCanvas::mouseMove (const juce::MouseEvent& e)
@@ -2215,9 +2333,10 @@ void PanelCanvas::mouseMove (const juce::MouseEvent& e)
         if (over != overDelete) { overDelete = over; repaint (xb.expanded (4.0f).toNearestInt()); }
         if (over) { setMouseCursor (juce::MouseCursor::PointingHandCursor); return; }
     }
-    if (! owner.editMode)
+    auto* hovered = owner.model.find (widgetAt (e.getPosition()));
+    if (! owner.editMode || (hovered && owner.model.layoutLocked (*hovered)))
     {
-        auto* w = owner.model.find (widgetAt (e.getPosition()));
+        auto* w = hovered;
         setMouseCursor (w && (isControl (w->type) || w->type == WType::ModuleView) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
         return;
     }
@@ -2252,7 +2371,7 @@ void PanelCanvas::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWh
             for (int wid : ids)
                 if (auto* w = owner.model.find (wid))
                 {
-                    if (w->type == WType::Rect || w->locked) continue;          // a rectangle's "font size" is its corner radius
+                    if (w->type == WType::Rect || owner.model.layoutLocked (*w)) continue;          // a rectangle's "font size" is its corner radius
                     const float f = juce::jlimit (6.0f, 96.0f, std::round ((w->fontSize * (dy > 0 ? 1.1f : 1.0f / 1.1f)) * 2.0f) * 0.5f);
                     w->fontSize = f;
                     // a label grows with its text so it never clips
@@ -2377,11 +2496,11 @@ juce::String PanelCanvas::getTooltipFor (juce::Point<int> p) const
         if (lockBadgeVisible (w) && lockBadge (w).contains (p.toFloat()))
             return w.locked ? "Locked: position and size are fixed - click to unlock" : "Click to lock the position and size";
     if (auto* hw = owner.model.find (widgetAt (p)))
-        if (auto ha = headerArea (*hw); ! ha.isEmpty() && ha.contains (p) && owner.editMode) return "Double-click to rename";
+        if (auto ha = headerArea (*hw); ! ha.isEmpty() && ha.contains (p) && owner.editMode && ! owner.model.layoutLocked (*hw)) return "Double-click to rename";
     auto* w = owner.model.find (widgetAt (p));
     if (! w) return {};
     if (w->tooltip.isNotEmpty()) return w->tooltip;
-    if (owner.editMode) return juce::String (wTypeName (w->type)) + (w->b[0].kind ? "  -  " + owner.bindName (w->b[0]) : juce::String());
+    if (owner.editMode && ! owner.model.layoutLocked (*w)) return juce::String (wTypeName (w->type)) + (w->b[0].kind ? "  -  " + owner.bindName (w->b[0]) : juce::String());
     return w->b[0].kind ? owner.bindName (w->b[0]) + ": " + owner.valueText (w->b[0]) : juce::String();
 }
 
@@ -2512,19 +2631,21 @@ struct PanelDesigner::LibraryList : public juce::Component
                     h.dot = componentSectionColour (e.section);
                     items.push_back (h); last = e.section;
                 }
-                Item it; it.section = e.section; it.name = e.name; it.help = wTypeHelp (e.t); it.type = e.t; it.style = e.style;
+                Item it; it.dot = componentSectionColour (e.section); it.section = e.section; it.name = e.name; it.help = wTypeHelp (e.t); it.type = e.t; it.style = e.style;
                 it.desc = "panel:w:" + juce::String ((int) e.t) + ":" + juce::String (e.style);
                 items.push_back (it);
             }
             applyCollapsed();
             return;
         }
+        const auto placed = owner.model.placedModules();
         const juce::ScopedLock sl (owner.proc.patchLock);
         std::vector<const sg::PatchNode*> nodes;
         for (auto& n : owner.proc.patch.nodes) if (n.node && n.type != "group" && n.type != "group_in" && n.type != "group_out") nodes.push_back (&n);
         std::stable_sort (nodes.begin(), nodes.end(), [] (auto* a, auto* b) { return a->x < b->x || (a->x == b->x && a->y < b->y); });
         for (auto* n : nodes)
         {
+            if (placed.count (n->id)) continue;
             const auto& sp = n->node->spec;
             const juce::String mname = n->label.empty() ? juce::String (sp.name) : juce::String (n->label);
             std::vector<Item> sub;
@@ -2558,7 +2679,7 @@ struct PanelDesigner::LibraryList : public juce::Component
                 items.push_back (std::move (item));
             };
             const bool hasView = hasEditorView (*n->node) || codeModuleHasUi (*n->node);
-            if (! sp.params.empty() || hasView) addEntry ("Controls card", "c", "Place the module's essential controls together.");
+            if (! sp.params.empty() || hasView) addEntry ("Controls card", "c", "Place the live module display and all its controls.");
             if (hasView)
                 addEntry ("Module view", "n", "Place just the module's interactive display.");
             items.insert (items.end(), sub.begin(), sub.end());
@@ -2627,8 +2748,7 @@ struct PanelDesigner::LibraryList : public juce::Component
                 const bool hot = (int) i == hover && it.desc.isNotEmpty();
                 const bool isColl = collapsed.count (it.name.toStdString()) != 0;
                 if (! it.dot.isTransparent()) { g.setColour (it.dot.withAlpha (isColl ? 0.14f : 0.09f)); g.fillRoundedRectangle (r.toFloat().reduced (0.0f, 2.0f), 4.0f); }
-                if (hot) { g.setColour (col::panel2.brighter (0.1f).withAlpha (0.6f)); g.fillRoundedRectangle (r.toFloat(), 4.0f); }
-                if (! it.dot.isTransparent()) { g.setColour (it.dot); g.fillRoundedRectangle (r.toFloat().removeFromLeft (3.0f).reduced (0.0f, 4.0f), 1.5f); }
+                if (hot) drawBrowserSelection (g, r, it.dot);
                 g.setColour (! it.dot.isTransparent() ? it.dot : (it.desc.isNotEmpty() ? col::text : col::textDim)); g.setFont (uiFont (11.0f * textScale, true));
                 const bool isCollapsed = collapsed.count (it.name.toStdString()) != 0;
                 const juce::String heading = (isCollapsed ? ">  " : "v  ") + (mode == 0 ? it.name.toUpperCase() : it.name);
@@ -2636,7 +2756,7 @@ struct PanelDesigner::LibraryList : public juce::Component
                 if (hot && it.help.isNotEmpty()) { g.setColour (col::textDim); g.setFont (uiFont (9.5f * textScale)); g.drawText (it.help, r.reduced (6, 0), juce::Justification::centredRight); }
                 continue;
             }
-            if ((int) i == hover) { g.setColour (col::panel2.brighter (0.12f)); g.fillRoundedRectangle (r.toFloat(), 5.0f); }
+            if ((int) i == hover || (int) i == down) drawBrowserSelection (g, r, it.dot);
             if (mode == 0)
             {
                 drawPreview (g, r.removeFromLeft (52).toFloat().reduced (3.0f, 3.0f), it);
@@ -2714,7 +2834,10 @@ struct PanelDesigner::LibraryList : public juce::Component
     {
         const int r = rowAt (e.y);
         if (r >= 0 && ! items[(size_t) r].header && items[(size_t) r].desc.isNotEmpty())
-            owner.addFromDescription (items[(size_t) r].desc, { -1, -1 });
+        {
+            const auto description = items[(size_t) r].desc;
+            owner.addFromDescription (description, { -1, -1 });
+        }
     }
 };
 
@@ -2828,25 +2951,43 @@ struct PanelDesigner::LayersList : public juce::Component
 {
     explicit LayersList (PanelDesigner& d) : owner (d) {}
     PanelDesigner& owner;
-    static constexpr int kRow = 24;
-    int totalHeight() const { return (int) owner.model.widgets.size() * kRow + 8; }
+    float textScale = 1.0f;
+    int rowHeight() const { return juce::roundToInt (24.0f * textScale); }
+    int lockWidth() const { return juce::roundToInt (24.0f * textScale); }
+    void zoomLayers (float delta)
+    {
+        if (delta == 0.0f) return;
+        const int oldHeight = rowHeight();
+        const int oldY = owner.leftView.getViewPositionY();
+        textScale = zoomStep (textScale, delta);
+        setSize (getWidth(), totalHeight());
+        owner.leftView.setViewPosition (0, oldY * rowHeight() / oldHeight);
+        repaint();
+    }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& d) override
+    {
+        if (e.mods.isCtrlDown() || e.mods.isCommandDown()) zoomLayers (wheelOf (d));
+        else juce::Component::mouseWheelMove (e, d);
+    }
+    int totalHeight() const { return (int) owner.model.widgets.size() * rowHeight() + 8; }
     void paint (juce::Graphics& g) override
     {
+        const ScopedTextScale scaleText (textScale);
         const auto& ws = owner.model.widgets;
         int y = 4;
-        for (int i = (int) ws.size() - 1; i >= 0; --i, y += kRow)
+        for (int i = (int) ws.size() - 1; i >= 0; --i, y += rowHeight())
         {
             const auto& w = ws[(size_t) i];
-            auto r = juce::Rectangle<int> (4, y, getWidth() - 8, kRow - 2);
+            auto r = juce::Rectangle<int> (4, y, getWidth() - 8, rowHeight() - 2);
             const bool s = owner.isSelected (w.id);
-            g.setColour (s ? col::select.withAlpha (0.25f) : (i % 2 ? col::panel : col::panel2.withAlpha (0.4f))); g.fillRoundedRectangle (r.toFloat(), 3.0f);
-            g.setColour (w.colour); g.fillRoundedRectangle (r.removeFromLeft (4).toFloat().reduced (0.0f, 3.0f), 1.5f);
-            r.removeFromLeft (6);
-            auto lock = r.removeFromRight (22);
+            if (s) drawBrowserSelection (g, r, w.colour);
+            else { g.setColour (i % 2 ? col::panel : col::panel2.withAlpha (0.4f)); g.fillRoundedRectangle (r.toFloat(), 3.0f); }
+            g.setColour (w.colour); g.fillEllipse (r.removeFromLeft (16).toFloat().withSizeKeepingCentre (6.0f, 6.0f));
+            auto lock = r.removeFromRight (lockWidth());
             g.setColour (w.locked ? col::warn : col::textDim.withAlpha (0.35f)); g.setFont (uiFont (10.0f, true));
             g.drawText (w.locked ? "LCK" : "lck", lock, juce::Justification::centred);
             g.setColour (col::textDim); g.setFont (uiFont (10.5f));
-            g.drawText (wTypeName (w.type), r.removeFromLeft (84), juce::Justification::centredLeft, true);
+            g.drawText (wTypeName (w.type), r.removeFromLeft (juce::jmin (r.getWidth() / 2, juce::roundToInt (84.0f * textScale))), juce::Justification::centredLeft, true);
             g.setColour (col::text); g.setFont (uiFont (11.5f));
             g.drawText (w.label.isNotEmpty() ? w.label : owner.bindName (w.b[0]), r, juce::Justification::centredLeft, true);
         }
@@ -2855,7 +2996,8 @@ struct PanelDesigner::LayersList : public juce::Component
     int idAt (int y) const
     {
         const auto& ws = owner.model.widgets;
-        const int row = (y - 4) / kRow;
+        if (y < 4) return -1;
+        const int row = (y - 4) / rowHeight();
         const int i = (int) ws.size() - 1 - row;
         return i >= 0 && i < (int) ws.size() ? ws[(size_t) i].id : -1;
     }
@@ -2863,7 +3005,7 @@ struct PanelDesigner::LayersList : public juce::Component
     {
         const int id = idAt (e.y);
         if (id < 0) { owner.selectSet ({}); return; }
-        if (e.x > getWidth() - 28)
+        if (e.x >= getWidth() - 4 - lockWidth())
         {
             if (auto* w = owner.model.find (id)) { owner.pushUndo(); w->locked = ! w->locked; owner.changed (false); }
             return;
@@ -3122,6 +3264,16 @@ private:
 // designer
 PanelDesigner::PanelDesigner (SpectraGridProcessor& p) : proc (p)
 {
+    // Products have no GridCanvas. They nevertheless use the identical native face renderer.
+    gridDisplay = [this](juce::Graphics& g, const sg::PatchNode& node, juce::Rectangle<float> bounds)
+    {
+        juce::Graphics::ScopedSaveState save(g);
+        g.reduceClipRegion(bounds.toNearestInt());
+        drawModuleDisplay(proc,g,node,bounds,moduleDisplayAnimated);
+    };
+   #if SG_EMBEDDED_PATCH && SG_VULKAN_FFT
+    fftWorker = std::make_unique<sg::vulkan::PanelWorker>();
+   #endif
     leftW = toolchain::settings().getIntValue ("uiPanelLeftWidth", 248);
     rightW = toolchain::settings().getIntValue ("uiPanelRightWidth", 288);
     auto storeWidths = [this] { auto& st = toolchain::settings(); st.setValue ("uiPanelLeftWidth", leftW); st.setValue ("uiPanelRightWidth", rightW); st.saveIfNeeded(); };
@@ -3208,6 +3360,7 @@ PanelDesigner::PanelDesigner (SpectraGridProcessor& p) : proc (p)
         juce::PopupMenu menu;
         menu.addItem (1, "Reset to starter layout");
         menu.addItem (2, "Generate all module controls");
+        menu.addItem (8, "Resolve overlapping module cards");
         menu.addSectionHeader ("UI LAB");
         menu.addItem (3, "Autonomous design from scratch");
         menu.addItem (4, "Evolve current interface");
@@ -3218,10 +3371,11 @@ PanelDesigner::PanelDesigner (SpectraGridProcessor& p) : proc (p)
             [safe = juce::Component::SafePointer<PanelDesigner> (this)] (int action)
         {
             if (! safe || action == 0) return;
+            if (action == 8) { safe->resolveCardOverlaps(); return; }
             if (action == 6) { safe->uiLabStop.store(true); return; }
             if (action == 7) { safe->runUiLab(true, true); return; }
             if (action == 3 || action == 4) { safe->runUiLab (action == 3); return; }
-            if (action == 5) { auto dir = templateDir().getChildFile ("UI Lab"); dir.createDirectory(); dir.startAsProcess(); return; }
+            if (action == 5) { safe->openUiLabLibrary(); return; }
             safe->pushUndo (action == 1 ? "Reset panel to starter" : "Generate panel layout");
             if (action == 1) safe->startLayout();
             else safe->autoBuild();
@@ -3473,9 +3627,8 @@ void PanelDesigner::loadFromPatch()
     lastPatchVersion = proc.patchVersion.load();
     refreshPageBox();
     syncKeyboards();
-    layoutCanvas();
+    resized(); // also refresh the page selector when the new design has different pages
     refreshProps();
-    refreshLibrary();
     canvas.repaint();
 }
 
@@ -3540,11 +3693,10 @@ void PanelDesigner::changed (bool structural)
         }
         else proc.patch.panelData = model.toXml()->toString().toStdString();
     }
-    (void) structural;
     syncKeyboards();          // cheap: re-creates only when keyboards were added / removed, otherwise re-fits (style, size)
     layoutCanvas();
     refreshProps();
-    if (leftTab == 2) refreshLibrary();
+    if (leftTab == 2 || (leftTab == 1 && structural)) refreshLibrary();
     canvas.repaint();
 }
 
@@ -3582,20 +3734,10 @@ void PanelDesigner::setEditMode (bool e)
         playViewportW = playViewportH = -1;
     }
     editMode = e;
+    if (! editMode) toolGroups.clear();
     modeBtn.setButtonText (editMode ? "EDIT" : "PLAY");
     modeBtn.setToggleState (! editMode, juce::dontSendNotification);
-    for (size_t i = 0; i < keyboardIds.size(); ++i)
-        if (auto* w = model.find (keyboardIds[i]))
-        {
-            const bool playable = ! editMode || w->locked;
-            if (auto* k = dynamic_cast<PanelKeyboard*> (keyboards[(int) i]))
-            {
-                k->editMode = editMode;
-                k->locked = w->locked;
-            }
-            keyboards[(int) i]->setInterceptsMouseClicks (playable, playable);
-        }
-    for (auto* k : keySides) k->setInterceptsMouseClicks (! editMode, ! editMode);
+    syncKeyboards();
     for (juce::Component* c : { (juce::Component*) &autoBtn, (juce::Component*) &undoBtn, (juce::Component*) &redoBtn, (juce::Component*) &snapBtn,
                                 (juce::Component*) &guideBtn, (juce::Component*) &gridBtn, (juce::Component*) &zoomOut, (juce::Component*) &zoomIn,
                                 (juce::Component*) &zoomFitBtn, (juce::Component*) &zoom100, (juce::Component*) &arrangeBtn,
@@ -3613,6 +3755,7 @@ void PanelDesigner::setEditMode (bool e)
     if (! editMode) { sel.clear(); primary = -1; fit = true; }
     refreshProps();
     resized();
+    repaint();
     canvas.repaint();
 }
 
@@ -3621,18 +3764,35 @@ void PanelDesigner::setEditMode (bool e)
 juce::Rectangle<int> PanelDesigner::stageArea() const
 {
     // no empty toolbar strip when the toolbar has nothing to show (Build tab Product UI preview while playing)
-    auto a = getLocalBounds().withTrimmedTop (hideModeButton && ! editMode ? 0 : 44);
+    auto a = getLocalBounds().withTrimmedTop (hideModeButton && ! editMode ? productPageHeight() : 44);
     if (editMode) { a.removeFromLeft (leftW); a.removeFromRight (rightW); a.removeFromBottom (22); }
     return a;
 }
 
 void PanelDesigner::layoutCanvas()
 {
-    if (! editMode && playDesignModel)
+    if (productOnly && ! editMode && playDesignModel && playViewportW < 0)
+    {
+        // Both the Build preview and exported product use the same runtime extent.
+        // Include all pages and negative coordinates without rewriting the design.
+        productlayout::Extent extent (model.w, model.h);
+        for (const auto& w : model.widgets)
+            extent.include (w.r.getX(), w.r.getY(), w.r.getWidth(), w.r.getHeight());
+        // A product must preserve the designer's keyboard and every other
+        // widget's exact size and relative position, including inactive tabs.
+        for (auto& w : model.widgets) w.r.translate (-extent.left, -extent.top);
+        model.w = extent.width();
+        model.h = extent.height();
+        playViewportW = model.w;
+        playViewportH = model.h;
+    }
+    if (! editMode && playDesignModel && ! productOnly)
     {
         const auto viewport = stageArea().reduced (16);
-        const int targetW = juce::jlimit (320, 2400, viewport.getWidth());
-        const int targetH = juce::jlimit (200, 1600, viewport.getHeight());
+        // Scale a crowded design as a unit instead of clipping the bottom rows or
+        // pulling a bottom-anchored keybed up through the module controls.
+        const int targetW = std::max (playDesignModel->w, juce::jlimit (320, 2400, viewport.getWidth()));
+        const int targetH = std::max (playDesignModel->h, juce::jlimit (200, 1600, viewport.getHeight()));
         if (targetW != playViewportW || targetH != playViewportH)
         {
             const int page = model.currentPage;
@@ -3653,11 +3813,12 @@ void PanelDesigner::layoutCanvas()
         }
     }
     canvas.setSize (model.w, model.h);
-    const auto area = stageArea().reduced (16);
+    const bool productPlayback = productOnly && ! editMode;
+    const auto area = stageArea().reduced (productPlayback ? 0 : 16);
     if (fit || ! editMode)
     {
-        scale = juce::jmin (editMode ? 1.5f : 2.0f, juce::jmin ((float) area.getWidth() / (float) model.w, (float) area.getHeight() / (float) model.h));
-        scale = juce::jmax (0.1f, scale);
+        scale = (float) productlayout::fitScale ({ model.w, model.h }, { area.getWidth(), area.getHeight() }, productPlayback ? 4.0 : (editMode ? 1.5 : 2.0));
+        scale = juce::jmax (productPlayback ? 0.00001f : 0.1f, scale);
         pan = { (float) area.getX() + ((float) area.getWidth() - (float) model.w * scale) * 0.5f,
                 (float) area.getY() + ((float) area.getHeight() - (float) model.h * scale) * 0.5f };
     }
@@ -3711,6 +3872,12 @@ void PanelDesigner::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
 {
     const auto local = e.getEventRelativeTo (this).position;
     const auto propBounds = juce::Rectangle<float> ((float) props.getX(), (float) props.getY(), (float) props.getWidth() * propertyScale, (float) props.getHeight() * propertyScale);
+    if (editMode && leftTab == 2 && leftView.getBounds().contains (local.toInt())
+        && (e.mods.isCtrlDown() || e.mods.isCommandDown()))
+    {
+        layers->zoomLayers (wheelOf (d));
+        return;
+    }
     if (editMode && (e.mods.isCtrlDown() || e.mods.isCommandDown()) && propBounds.contains (local))
     {
         const float dy = std::abs (d.deltaY) > std::abs (d.deltaX) ? d.deltaY : d.deltaX;
@@ -3792,7 +3959,7 @@ void PanelDesigner::showQuickAdd (juce::Point<int> panelPos)
     {
         if (it.header) { module = it.name.upToFirstOccurrenceOf ("  #", false, false); continue; }
         if (it.desc.isEmpty()) continue;
-        QuickAdd::Item q; q.id = it.desc;
+        QuickAdd::Item q; q.rowColour = it.dot; q.id = it.desc;
         if (it.desc.startsWith ("panel:m:")) { q.name = it.name; q.cat = 8; q.sub = "Macro knob"; q.help = "A knob for this macro"; }
         else if (it.desc.startsWith ("panel:p:")) { q.name = it.name; q.cat = 9; q.sub = module + (it.value.isNotEmpty() ? "  -  " + it.value : juce::String()); q.help = "A control bound to " + module + " / " + it.name; }
         else if (it.desc.startsWith ("panel:o:")) { q.name = it.name.fromFirstOccurrenceOf (" ", false, false); q.cat = 10; q.sub = module; q.help = "An LED / meter showing this output of " + module; }
@@ -3820,6 +3987,107 @@ void PanelDesigner::showQuickAdd (juce::Point<int> panelPos)
 
 //------------------------------------------------------------------------------
 // editing operations
+// Only card edges can change the set of occupied horizontal intervals.
+// Prefer the drop point, then the least canvas growth. Never move existing controls.
+static juce::Rectangle<int> freeCardBounds (int width, int height, int cw, int ch,
+                                             juce::Point<int> centre, std::vector<juce::Rectangle<int>> occupied)
+{
+    constexpr int gap = 12;
+    const bool automatic = centre.x < 0;
+    const int px = automatic ? gap : std::clamp (centre.x - cw / 2, gap, std::max (gap, width - gap - cw));
+    const int py = automatic ? gap : std::clamp (centre.y - ch / 2, gap, std::max (gap, height - gap - ch));
+    std::vector<int> ys { gap, py };
+    for (auto& r : occupied)
+    {
+        r = r.expanded (gap);
+        ys.push_back (r.getBottom());
+        if (r.getY() >= gap + ch) ys.push_back (r.getY() - ch);
+    }
+    std::sort (occupied.begin(), occupied.end(), [] (auto a, auto b) { return a.getX() < b.getX(); });
+    std::sort (ys.begin(), ys.end());
+    ys.erase (std::unique (ys.begin(), ys.end()), ys.end());
+    juce::Rectangle<int> best;
+    double bestGrowth = 0, bestDistance = 0;
+    for (int y : ys)
+    {
+        if (y < gap) continue;
+        auto consider = [&] (int x)
+        {
+            const double growth = std::max (double (x + cw + gap) / std::max (1, width),
+                                             double (y + ch + gap) / std::max (1, height));
+            const double cost = std::max (1.0, growth);
+            const double dx = x - px, dy = y - py, distance = dx * dx + dy * dy;
+            if (best.isEmpty() || cost < bestGrowth || (cost == bestGrowth && distance < bestDistance))
+            {
+                best = { x, y, cw, ch };
+                bestGrowth = cost;
+                bestDistance = distance;
+            }
+        };
+        int left = gap;
+        for (const auto& r : occupied)
+        {
+            if (r.getBottom() <= y || r.getY() >= y + ch) continue;
+            if (r.getX() - left >= cw) consider (std::clamp (px, left, r.getX() - cw));
+            left = std::max (left, r.getRight());
+        }
+        consider (std::max (left, px));
+        if (bestGrowth == 1.0 && bestDistance == 0.0) break;
+    }
+    return best;
+}
+
+juce::Rectangle<int> PanelDesigner::placeCard (int cw, int ch, juce::Point<int> centre, const std::set<int>& skip)
+{
+    std::vector<juce::Rectangle<int>> occupied;
+    for (const auto& w : model.widgets)
+        if (w.type != WType::Rect && model.onPage (w) && ! skip.count (w.id)) occupied.push_back (w.r);
+    const auto bounds = freeCardBounds (model.w, model.h, cw, ch, centre, std::move (occupied));
+    if (bounds.getRight() + 12 > model.w || bounds.getBottom() + 12 > model.h) fit = true;
+    model.w = std::max (model.w, bounds.getRight() + 12);
+    model.h = std::max (model.h, bounds.getBottom() + 12);
+    return bounds;
+}
+
+void PanelDesigner::resolveCardOverlaps()
+{
+    // Generated card controls have consecutive IDs, even when layers have been reordered.
+    bool moved = false;
+    // Move the newly dropped card first, leaving the original layout in place.
+    std::vector<int> cards;
+    for (const auto& w : model.widgets)
+        if (w.type == WType::Group && ! w.locked && model.onPage (w)) cards.push_back (w.id);
+    std::sort (cards.rbegin(), cards.rend());
+    for (int cardId : cards)
+    {
+        const auto& card = *model.find (cardId);
+        std::set<int> ids { card.id };
+        int node = -1;
+        bool locked = false;
+        for (int id = card.id + 1; auto* child = model.find (id); ++id)
+        {
+            if (child->page != card.page || child->tabGroup != card.tabGroup || ! card.r.contains (child->r)
+                || child->b[0].kind != 2 || child->b[0].node < 0
+                || (node >= 0 && node != child->b[0].node)) break;
+            node = child->b[0].node;
+            ids.insert (id);
+            locked |= child->locked;
+        }
+        if (locked || node < 0) continue;
+        const bool overlap = std::any_of (model.widgets.begin(), model.widgets.end(), [&] (const auto& w)
+        {
+            return ! ids.count (w.id) && w.type != WType::Rect && model.onPage (w) && card.r.intersects (w.r);
+        });
+        if (! overlap) continue;
+        if (! moved) pushUndo ("Resolve overlapping module cards");
+        const auto dest = placeCard (card.r.getWidth(), card.r.getHeight(), card.r.getCentre(), ids);
+        const auto delta = dest.getPosition() - card.r.getPosition();
+        for (int id : ids) model.find (id)->r.translate (delta.x, delta.y);
+        moved = true;
+    }
+    if (moved) { fit = true; changed (true); }
+}
+
 juce::Point<int> PanelDesigner::findFreeCentre (juce::Rectangle<int> footprint) const
 {
     const int gap = std::max (8, model.grid);
@@ -3921,6 +4189,7 @@ int PanelDesigner::addFromDescription (const juce::String& desc, juce::Point<int
         }
         return id;
     }
+    if ((kind == "c" || kind == "n") && model.placedModules().count (t[2].getIntValue())) return -1;
     pushUndo();
     if (kind == "m")
     {
@@ -3931,6 +4200,7 @@ int PanelDesigner::addFromDescription (const juce::String& desc, juce::Point<int
     }
     const int nodeId = t[2].getIntValue();
     juce::String mname; sg::Category cat {}; std::vector<int> faceKnobs, faceChoices; bool hasGraph = false;
+    juce::Point<int> faceSize;
     int prmCount = 0; bool isChoice = false; int nChoices = 0; juce::String pname, oname;
     {
         const juce::ScopedLock sl (proc.patchLock);
@@ -3940,16 +4210,30 @@ int PanelDesigner::addFromDescription (const juce::String& desc, juce::Point<int
         mname = n->label.empty() ? juce::String (sp.name) : juce::String (n->label);
         cat = sp.cat;
         hasGraph = hasEditorView (*n->node);
-        const auto& fd = graphs::faceFor (sp);
-        if (fd.defined) { faceKnobs = fd.knobs; faceChoices = fd.choices; }
-        else
-            for (int i = 0; i < (int) sp.params.size() && (int) faceKnobs.size() < 4; ++i)
+        if (kind == "c")
+        {
+            // Start with the actual Grid order, then include controls hidden by the compact face.
+            if (gridFace) faceSize = gridFace (*n, faceKnobs, faceChoices);
+            const auto& gd = graphs::graphFor (sp);
+            hasGraph = faceSize.y > 0 || gd.kind != graphs::Kind::None || modern::handles (sp.editor)
+                       || codeview::displayHeight (*n->node) > 0 || (! gridFace && ! sp.editor.empty());
+            faceChoices.erase (std::remove_if (faceChoices.begin(), faceChoices.end(), [&] (int i) { return ! graphs::showAutomaticChoice (sp, i, modulecontrols::fmConnected(proc.patch, *n)); }), faceChoices.end());
+            std::set<int> included (faceKnobs.begin(), faceKnobs.end());
+            included.insert (faceChoices.begin(), faceChoices.end());
+            for (int i = 0; i < (int) sp.params.size(); ++i)
             {
                 const auto& ps = sp.params[(size_t) i];
-                if (ps.name == "Unused") continue;
-                if (ps.isChoice()) { if (faceChoices.size() < 2) faceChoices.push_back (i); }
-                else faceKnobs.push_back (i);
+                if (included.count (i) || !modulecontrols::visible(proc.patch, *n, i)) continue;
+                if (ps.isChoice())
+                {
+                    if (ps.name.rfind ("Gate ", 0) != 0 && graphs::showAutomaticChoice (sp, i, modulecontrols::fmConnected(proc.patch, *n))) faceChoices.push_back (i);
+                    continue;
+                }
+                if ((sp.editor == "steps" || sp.editor == "trancegate") && ps.name.rfind ("Step ", 0) == 0) continue;
+                if ((sp.id == "vst_plugin" || sp.id == "hosted_plugin") && ps.name.rfind ("Map ", 0) == 0) continue;
+                if (std::find (gd.owned.begin(), gd.owned.end(), i) == gd.owned.end()) faceKnobs.push_back (i);
             }
+        }
         if (kind == "p" && t.size() > 3)
         {
             const int pi = t[3].getIntValue();
@@ -3981,7 +4265,6 @@ int PanelDesigner::addFromDescription (const juce::String& desc, juce::Point<int
     }
     else if ((kind == "n" || kind == "c") && [&] { const juce::ScopedLock sl (proc.patchLock); auto* n = proc.patch.find (nodeId); return n && codeModuleHasUi (*n->node); }())
     {
-        if (centre.x < 0) centre = findFreeCentre ({ 0, 0, 260, 160 });
         result = addCodeModuleUi (nodeId, centre);
     }
     else if (kind == "n" || kind == "c")
@@ -3993,18 +4276,22 @@ int PanelDesigner::addFromDescription (const juce::String& desc, juce::Point<int
         }
         else
         {
-            // a titled group with the module's essential controls
             const int nk = (int) faceKnobs.size(), nc = (int) faceChoices.size();
-            const int gw = std::max (hasGraph ? 4 : 2, std::max (nk, nc)) * 60 + 16;
-            const int graphHeight = hasGraph ? 86 : 0;
-            const int gh = 32 + graphHeight + (nc ? 48 : 0) + (nk ? 84 : 0) + 8;
-            if (centre.x < 0) centre = findFreeCentre ({ 0, 0, gw, gh });
+            const bool dense = nk > 8 || nc > 4;
+            const int knobWidth = dense ? 80 : 60;
+            const int preferred = std::max (faceSize.x, dense ? (nk > 64 ? 976 : 656) : 256);
+            const int gw = std::max (dense ? 336 : 160, std::min (preferred, model.w - 24));
+            const int cols = std::max (1, (gw - 16) / knobWidth);
+            const int choiceCols = std::max (1, std::min (nc, (gw - 16) / 116));
+            const int choiceHeight = ((nc + choiceCols - 1) / choiceCols) * 48;
+            const int graphHeight = hasGraph ? std::max (86, faceSize.y + 10) : 0;
+            const int gh = 40 + graphHeight + choiceHeight + ((nk + cols - 1) / cols) * 84;
+            const auto bounds = placeCard (gw, gh, centre);
+            centre = bounds.getCentre();
             result = addWidget (WType::Group, centre, false, false);
             auto* gp = model.find (result);
-            gp->r.setSize (gw, gh); gp->r.setCentre (centre); gp->label = mname; gp->colour = colr;
-            gp->r.setPosition (juce::jlimit (0, juce::jmax (0, model.w - gw), gp->r.getX()), juce::jlimit (0, juce::jmax (0, model.h - gh), gp->r.getY()));
+            gp->r = bounds; gp->label = mname; gp->colour = colr;
             const auto origin = gp->r.getPosition();
-            std::set<int> made { result };
             if (hasGraph)
             {
                 const int id = addWidget (WType::ModuleView, centre, false, false);
@@ -4012,30 +4299,33 @@ int PanelDesigner::addFromDescription (const juce::String& desc, juce::Point<int
                 view->r = { origin.x + 8, origin.y + 29, gw - 16, graphHeight - 5 };
                 view->b[0] = { 2, 0, nodeId, 0 };
                 view->label = mname; view->colour = colr; view->showLabel = false;
-                made.insert (id);
             }
             for (int i = 0; i < nc; ++i)
             {
                 const int id = addWidget (WType::Dropdown, {}, false, false);
                 auto* w = model.find (id);
-                w->r = { origin.x + 8 + i * ((gw - 16) / std::max (1, nc)), origin.y + 30 + graphHeight, (gw - 16) / std::max (1, nc) - 6, 44 };
+                const int width = (gw - 16) / choiceCols;
+                w->r = { origin.x + 8 + i % choiceCols * width, origin.y + 30 + graphHeight + i / choiceCols * 48, width - 6, 44 };
                 w->b[0] = { 2, 0, nodeId, faceChoices[(size_t) i] }; w->colour = colr;
                 const juce::ScopedLock sl (proc.patchLock);
                 if (auto* n = proc.patch.find (nodeId)) w->label = n->node->spec.params[(size_t) faceChoices[(size_t) i]].name;
-                made.insert (id);
             }
             for (int i = 0; i < nk; ++i)
             {
                 const int id = addWidget (WType::Knob, {}, false, false);
                 auto* w = model.find (id);
-                w->r = { origin.x + 8 + i * 60, origin.y + 30 + graphHeight + (nc ? 48 : 0), 60, 84 };
+                w->r = { origin.x + 8 + i % cols * knobWidth, origin.y + 30 + graphHeight + choiceHeight + i / cols * 84, knobWidth, 84 };
                 w->b[0] = { 2, 0, nodeId, faceKnobs[(size_t) i] }; w->colour = colr;
                 const juce::ScopedLock sl (proc.patchLock);
                 if (auto* n = proc.patch.find (nodeId)) w->label = n->node->spec.params[(size_t) faceKnobs[(size_t) i]].name;
-                made.insert (id);
             }
-            sel = made; primary = result;
         }
+    }
+    // A module is ready to preview after dropping it. Show edit handles on explicit selection.
+    if (result >= 0 && (kind == "n" || kind == "c"))
+    {
+        if (auto* card = model.find (result)) card->moduleCardNode = nodeId;
+        sel.clear(); primary = -1;
     }
     changed (true);
     canvas.grabKeyboardFocus();
@@ -4241,35 +4531,18 @@ int PanelDesigner::addCodeModuleUi (int nodeId, juce::Point<int> centre)
     }
     if (x > pad) y += rowH + 6;
     const int gh = y + pad;
-    pushUndo();
-    const int gid = addWidget (WType::Group, centre, false);
+    const auto bounds = placeCard (gw, gh, centre);
+    const int gid = addWidget (WType::Group, bounds.getCentre(), false, false);
     auto* gp = model.find (gid);
-    gp->r.setSize (gw, gh); gp->r.setCentre (centre.x < 0 ? model.w / 2 : centre.x, centre.y < 0 ? model.h / 2 : centre.y);
-    gp->r.setPosition (juce::jlimit (0, juce::jmax (0, model.w - gw), gp->r.getX()), juce::jlimit (0, juce::jmax (0, model.h - gh), gp->r.getY()));
-    // never on top of what is already there: below everything, the panel grows to fit
-    {
-        bool hits = false; int bottom = 0;
-        for (auto& w : model.widgets)
-            if (w.id != gid && model.onPage (w)) { bottom = juce::jmax (bottom, w.r.getBottom()); hits |= w.r.intersects (gp->r); }
-        if (hits)
-        {
-            gp->r.setPosition (juce::jlimit (0, juce::jmax (0, model.w - gw), 16), bottom + 16);
-            model.h = juce::jmax (model.h, gp->r.getBottom() + 16);
-            if (gw + 32 > model.w) model.w = gw + 32;
-        }
-    }
+    gp->r = bounds;
     gp->label = mname; gp->colour = colr;
     const auto origin = gp->r.getPosition();
-    std::set<int> sset { gid };
     for (auto w : made)
     {
         w.id = model.nextId++;
         w.r.translate (origin.x, origin.y);
         model.widgets.push_back (w);
-        sset.insert (w.id);
     }
-    sel = sset; primary = gid;
-    changed (true);
     return gid;
 }
 
@@ -4477,7 +4750,7 @@ void PanelDesigner::align (int how)
     for (int id : sel)
         if (auto* w = model.find (id))
         {
-            if (w->locked) continue;
+            if (model.layoutLocked (*w)) continue;
             switch (how)
             {
                 case 0: w->r.setX (bb.getX()); break;
@@ -4506,7 +4779,10 @@ void PanelDesigner::distribute (bool horizontal)
     float pos = (float) (horizontal ? ws.front()->r.getX() : ws.front()->r.getY());
     for (auto* w : ws)
     {
-        if (horizontal) w->r.setX (juce::roundToInt (pos)); else w->r.setY (juce::roundToInt (pos));
+        if (! model.layoutLocked (*w))
+        {
+            if (horizontal) w->r.setX (juce::roundToInt (pos)); else w->r.setY (juce::roundToInt (pos));
+        }
         pos += (float) (horizontal ? w->r.getWidth() : w->r.getHeight()) + gap;
     }
     changed (true);
@@ -4518,7 +4794,7 @@ void PanelDesigner::matchSize (bool mw, bool mh)
     if (! ref || sel.size() < 2) return;
     pushUndo();
     const auto sz = ref->r;
-    for (int id : sel) if (auto* w = model.find (id)) if (! w->locked) { if (mw) w->r.setWidth (sz.getWidth()); if (mh) w->r.setHeight (sz.getHeight()); }
+    for (int id : sel) if (auto* w = model.find (id)) if (! model.layoutLocked (*w)) { if (mw) w->r.setWidth (sz.getWidth()); if (mh) w->r.setHeight (sz.getHeight()); }
     changed (true);
 }
 
@@ -4536,7 +4812,7 @@ void PanelDesigner::nudge (juce::Point<int> d)
 {
     if (sel.empty()) return;
     pushUndo();
-    for (int id : sel) if (auto* w = model.find (id)) if (! w->locked) w->r.translate (d.x, d.y);
+    for (int id : sel) if (auto* w = model.find (id)) if (! model.layoutLocked (*w)) w->r.translate (d.x, d.y);
     changed (true);
 }
 
@@ -5153,6 +5429,13 @@ void PanelDesigner::startLayout()
     changed (true);
 }
 
+void PanelDesigner::openUiLabLibrary()
+{
+    auto dir = templateDir().getChildFile ("UI Lab");
+    dir.createDirectory();
+    dir.startAsProcess();
+}
+
 void PanelDesigner::runUiLab (bool scratch, bool continuous)
 {
     if (uiLabBusy) return;
@@ -5165,7 +5448,7 @@ void PanelDesigner::runUiLab (bool scratch, bool continuous)
             for (int p = 0; p < n.node->numParams(); ++p)
             {
                 const auto& spec = n.node->spec.params[(size_t)p];
-                if (spec.name == "Unused") continue;
+                if (!modulecontrols::visible(proc.patch, n, p) || (spec.isChoice() && ! graphs::showAutomaticChoice (n.node->spec, p, modulecontrols::fmConnected(proc.patch, n)))) continue;
                 PanelWidget w; w.id = candidate.nextId++; w.label = juce::String (n.node->spec.name) + " / " + juce::String (spec.name);
                 w.type = spec.isChoice() ? WType::Dropdown : WType::Knob;
                 w.b[0] = {2, 0, n.id, p}; candidate.widgets.push_back (w);
@@ -5252,20 +5535,38 @@ void PanelDesigner::autoBuild()
                 for (int pi = 0; pi < (int) sp.params.size(); ++pi)
                 {
                     const auto& pp = sp.params[(size_t) pi];
-                    if (pp.name == "Unused" || pp.name == "Tune" || pp.name == "Fine" || pp.name.rfind ("FM ", 0) == 0) continue;
-                    if (pp.isChoice()) { if (chs.size() < 2) chs.push_back (pi); }
+                    if (!modulecontrols::visible(proc.patch, *n, pi) || pp.name == "Tune" || pp.name == "Fine" || (pp.name.rfind ("FM ", 0) == 0 && !modulecontrols::isExternalFmControl(sp, pi))) continue;
+                    if (pp.isChoice()) { if (chs.size() < 2 && graphs::showAutomaticChoice (sp, pi, modulecontrols::fmConnected(proc.patch, *n))) chs.push_back (pi); }
                     else if (knobs.size() < 4) knobs.push_back (pi);
                 }
+            knobs.erase(std::remove_if(knobs.begin(), knobs.end(), [&] (int i) { return !modulecontrols::visible(proc.patch, *n, i); }), knobs.end());
             if (knobs.size() > 4) knobs.resize (4);
+            chs.erase (std::remove_if (chs.begin(), chs.end(), [&] (int i) { return ! graphs::showAutomaticChoice (sp, i, modulecontrols::fmConnected(proc.patch, *n)); }), chs.end());
             if (chs.size() > 2) chs.resize (2);
-            const bool graph = hasEditorView (*n->node);
-            const int gh = 30 + (graph ? 100 : 0) + (chs.empty() ? 0 : 50) + (knobs.empty() ? 0 : 80) + 6;
+            if (modulecontrols::fmConnected(proc.patch, *n))
+                for (int i=0; i<(int)sp.params.size(); ++i)
+                    if (modulecontrols::isExternalFmControl(sp,i))
+                    {
+                        auto& target = sp.params[(size_t)i].isChoice() ? chs : knobs;
+                        if (std::find(target.begin(),target.end(),i) == target.end())
+                        {
+                            target.push_back(i);
+                        }
+                    }
+            const auto& gd = graphs::graphFor(sp);
+            const bool graph = gd.kind != graphs::Kind::None || graphs::hasSecondaryDisplay(sp.editor,gd.kind)
+                || codeview::displayHeight(*n->node)>0 || (n->node->fxAudio && (sp.editor.empty() || sp.editor == "juce_dsp"));
+            const int choiceCols = 2, knobCols = 4;
+            const int choiceRows = ((int)chs.size()+choiceCols-1)/choiceCols;
+            const int knobRows = ((int)knobs.size()+knobCols-1)/knobCols;
+            const int gh = 30 + (graph ? 100 : 0) + choiceRows*50 + knobRows*80 + 6;
             int c = 0; for (int i = 1; i < cols; ++i) if (colY[i] < colY[c]) c = i;
             const int gx = pad + c * (gw + pad), gy = colY[c];
             colY[c] += gh + pad;
             const auto colr = categoryColour (sp.cat);
             const juce::String name = n->label.empty() ? juce::String (sp.name) : juce::String (n->label);
             PanelWidget g; g.id = m.nextId++; g.type = WType::Group; g.r = { gx, gy, gw, gh }; g.label = name; g.colour = colr;
+            g.moduleCardNode = n->id;
             m.widgets.push_back (g);
             int y = gy + 28;
             if (graph)
@@ -5277,17 +5578,21 @@ void PanelDesigner::autoBuild()
             }
             for (size_t k = 0; k < chs.size(); ++k)
             {
-                const int cw = (gw - 16) / (int) chs.size();
-                PanelWidget d; d.id = m.nextId++; d.type = WType::Dropdown; d.r = { gx + 8 + (int) k * cw, y, cw - 6, 44 };
+                const int row = (int)k/choiceCols, col = (int)k%choiceCols;
+                const int count = std::min(choiceCols, (int)chs.size()-row*choiceCols);
+                const int cw = (gw-16)/count;
+                PanelWidget d; d.id = m.nextId++; d.type = WType::Dropdown; d.r = { gx + 8 + col*cw, y + row*50, cw - 6, 44 };
                 d.label = sp.params[(size_t) chs[k]].name; d.colour = colr; d.fontSize = 10.5f; d.b[0] = { 2, 0, n->id, chs[k] };
                 m.widgets.push_back (d);
             }
-            if (! chs.empty()) y += 50;
+            y += choiceRows*50;
             for (size_t k = 0; k < knobs.size(); ++k)
             {
-                const int kw = (gw - 16) / 4;
+                const int kw = (gw - 16) / knobCols;
+                const int row = (int)k/knobCols, col = (int)k%knobCols;
+                const int count = std::min(knobCols, (int)knobs.size()-row*knobCols);
                 PanelWidget kn; kn.id = m.nextId++; kn.type = WType::Knob;
-                kn.r = { gx + 8 + (int) k * kw + ((4 - (int) knobs.size()) * kw) / 2, y, kw, 78 };
+                kn.r = { gx + 8 + col*kw + ((knobCols-count)*kw)/2, y + row*80, kw, 78 };
                 kn.label = sp.params[(size_t) knobs[k]].name; kn.colour = colr; kn.fontSize = 10.5f;
                 kn.b[0] = { 2, 0, n->id, knobs[k] };
                 m.widgets.push_back (kn);
@@ -5330,6 +5635,7 @@ void PanelDesigner::autoBuild()
         else m.h = yBottom + 172 + pad;
     }
     model = m;
+    if (! editMode) { playDesignModel = std::make_unique<PanelModel> (model); playViewportW = playViewportH = -1; }
     sel.clear(); primary = -1;
     fit = true;
     changed (true);
@@ -5371,15 +5677,11 @@ void PanelDesigner::syncKeyboards()
             k->setColour (juce::MidiKeyboardComponent::blackNoteColourId, juce::Colour (0xff1a1d22));
             k->setColour (juce::MidiKeyboardComponent::keySeparatorLineColourId, juce::Colour (0xff9aa3ad));
             k->setColour (juce::MidiKeyboardComponent::shadowColourId, juce::Colours::black.withAlpha (0.3f));
-            k->setInterceptsMouseClicks (! editMode, ! editMode);
-            k->onLockBadge = [this, id = ids[i]]
+            k->hitsBadge = [this, id = ids[i]] (juce::Point<float> pt)
             {
-                if (auto* w = model.find (id))
-                {
-                    pushUndo();
-                    w->locked = false;
-                    changed (false);
-                }
+                if (! editMode) return false;
+                const auto* key = model.find (id);
+                return key && canvas.lockBadgeVisible (*key) && canvas.lockBadge (*key).contains (pt);
             };
             canvas.addAndMakeVisible (k);
             // the keybed side strip: pitch bend, mod wheel, voices
@@ -5406,17 +5708,15 @@ void PanelDesigner::placeKeyboard (int i, const PanelWidget& w)
     if (withSide) { side->setBounds (r.removeFromLeft (KeybedSide::kWidth)); r.removeFromLeft (3); }
     side->setVisible (withSide);
     fitKeyboard (*keyboards[i], r);
-    const bool playable = ! editMode || w.locked;
-    if (auto* k = dynamic_cast<PanelKeyboard*> (keyboards[i]))
-    {
-        k->editMode = editMode;
-        k->locked = w.locked;
-    }
+    const bool playable = ! editMode || model.layoutLocked (w);
+    side->setInterceptsMouseClicks (playable, playable);
     keyboards[i]->setInterceptsMouseClicks (playable, playable);
 }
 
 void PanelDesigner::timerCallback()
 {
+    // Hidden exported pages need no visual updates; version checks resume on show.
+    if (productOnly && ! isShowing()) return;
     if (lastHistoryRestoreVersion != proc.getHistoryRestoreVersion()) loadFromPatch();
     if (! snapAnim.moves.empty())
     {
@@ -5430,10 +5730,26 @@ void PanelDesigner::timerCallback()
     if (isShowing())
     {
         // v26: repaint the stage / rebuild the parameter list only when a value on it changed (or sound plays)
+        const auto stamp = proc.engine.blockStamp.load (std::memory_order_relaxed);
+        graphs::setBlockStamp (stamp);
         uint64_t sig = (uint64_t) proc.patchVersion.load() * 0x9e3779b97f4a7c15ull;
+        if (fftWorker) sig ^= fftWorker->revision();
+        for (const auto& w : model.widgets)
+        {
+            if (! model.onPage (w)) continue;
+            if (w.type == WType::Scope || w.type == WType::Spectrum || w.type == WType::Meter)
+                sig = (sig ^ (uint64_t) stamp) * 1099511628211ull;
+            for (const auto& binding : w.b)
+                if (binding.kind == 1) sig = (sig ^ std::hash<float>{} (getNorm (binding))) * 1099511628211ull;
+        }
         {
             const juce::ScopedTryLock sl (proc.patchLock);
             if (sl.isLocked())
+            {
+                for (const auto& w : model.widgets)
+                    if (w.type == WType::ModuleView && model.onPage (w))
+                        if (auto* pn = proc.patch.find (w.b[0].node); pn && pn->node)
+                            sig = (sig ^ graphs::liveParamSignature (*pn->node)) * 1099511628211ull;
                 for (auto& pn : proc.patch.nodes)
                 {
                     if (! pn.node) continue;
@@ -5444,9 +5760,10 @@ void PanelDesigner::timerCallback()
                     if (pn.node->spec.editor == "vocoder")
                         sig = (sig ^ graphs::vocoderPreviewSignature (*pn.node)) * 1099511628211ull;
                 }
+            }
         }
         const bool live = proc.engine.stats.activeVoices.load (std::memory_order_relaxed) > 0;
-        if (live || sig != stageSig || ! snapAnim.moves.empty()) { stageSig = sig; canvas.repaint(); }
+        if (live || moduleDisplayAnimated || sig != stageSig || ! snapAnim.moves.empty()) { stageSig = sig; canvas.repaint(); }
         if (editMode && leftTab == 1 && ++libraryTick % 15 == 0 && sig != librarySig) { librarySig = sig; library->rebuild(); library->repaint(); }   // live values in the parameter list
     }
 }
@@ -5560,7 +5877,8 @@ void PanelDesigner::resized()
         props.setBounds (right.getX(), right.getY(), juce::jmax (1, juce::roundToInt (right.getWidth() / propertyScale)),
                          juce::jmax (1, juce::roundToInt (right.getHeight() / propertyScale)));
     }
-    pageBox.setVisible (editMode);
+    pageBox.setVisible (editMode || productPageHeight() > 0);
+    if (productPageHeight() > 0) pageBox.setBounds (6, 2, juce::jmin (240, getWidth() - 12), 28);
     pageAddBtn.setVisible (editMode);
     pageDeleteBtn.setVisible (editMode);
     pageDeleteBtn.setEnabled (! model.pages.isEmpty());
@@ -5914,3 +6232,7 @@ void PanelDesigner::showArrayDialog()
 }
 
 } // namespace sgui
+
+#define SG_COMPILE_MODULEDISPLAY 1
+#include "ModuleDisplay.cpp"
+#undef SG_COMPILE_MODULEDISPLAY

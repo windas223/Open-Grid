@@ -59,8 +59,8 @@ void ScriptNode::rebuildSpec()
     // parameter storage follows the spec (safe: this node is not running yet)
     const size_t np = s.params.size();
     params = std::make_unique<std::atomic<float>[]> (std::max<size_t> (np, 1));
-    smPrev.assign (np, 0.0f); smNow.assign (np, 0.0f); smBlockPrev.assign (np, 0.0f); smBlockNow.assign (np, 0.0f);
-    for (size_t i = 0; i < np; ++i) { params[i].store (s.params[i].defV); smPrev[i] = smNow[i] = s.params[i].defV; }
+    smPrev.assign (np, 0.0f); smNow.assign (np, 0.0f); smBlockPrev.assign (np, 0.0f); smBlockNow.assign (np, 0.0f); parameterRamps.resize (np);
+    for (size_t i = 0; i < np; ++i) { params[i].store (s.params[i].defV); smPrev[i] = smNow[i] = s.params[i].defV; parameterRamps[i].snap (s.params[i].defV); }
     // watched names for ui meter / led / scope
     watchNames.clear(); watchKind.clear(); watchIdx.clear(); scopeKind = -1;
     auto locate = [&] (const std::string& n, int& kind, int& idx)
@@ -119,7 +119,7 @@ void ScriptNode::prepare (float sampleRate)
     voiceMemoryLimited.store (false, std::memory_order_relaxed);
     if (faultWatch == nullptr) faultWatch = faultguard::acquire();
     states.assign ((size_t) kMaxVoices * 2, {});
-    needInit.assign ((size_t) kMaxVoices, 0);
+    needInit.assign ((size_t) kMaxVoices, uint8_t{0});
     dcBank.prepare (sampleRate);
     if (! ready) ready = std::make_unique<std::atomic<uint8_t>[]> ((size_t) kMaxVoices);
     for (int v = 0; v < kMaxVoices; ++v) ready[(size_t) v].store (0);
@@ -488,9 +488,6 @@ std::string ScriptNode::templateFor (const Node& n)
 {
     const auto& s = n.spec;
     std::string src;
-    src += "// Code version of the '" + s.name + "' module (forked from the built-in C++).\n";
-    src += "// Ports and parameters match the original, so cables and settings carry over.\n";
-    src += "// Edit freely - changes are compiled and applied while you type.\n";
     src += "@name \"" + s.name + " (code)\"\n";
     std::vector<std::string> paramNames;
     for (auto& p : s.params) paramNames.push_back (ident (p.name));
@@ -549,11 +546,11 @@ std::string ScriptNode::templateFor (const Node& n)
                "Out = Level * " + wave + ";\n";
     };
     if (id == "sine") body = osc ("sin(twopi * (phase + PM))");
-    else if (id == "saw") body = osc ("saw(phase + PM)   // naive: the built-in is band-limited");
+    else if (id == "saw") body = osc ("saw(phase + PM)   // Unbandlimited Script oscillator; native implementation is band-limited.");
     else if (id == "triangle") body = osc ("tri(phase + PM)");
     else if (id == "pulse") body = osc ("pulse(phase + PM, clamp(Width + WidthMod, 0.01, 0.99))");
     else if (id == "svf")
-        body = "// the linear filter (Character: Clean) at the host rate; the Analog circuit is only in the built-in module\nvar ic1, ic2, ic3, ic4;\n\n@sample\n"
+        body = "// Linear SVF at host rate. Analog circuit remains native-only.\nvar ic1, ic2, ic3, ic4;\n\n@sample\n"
                "cut = Cutoff + CutoffMod + KeyTrack * (Pitch - 60);\n"
                "cut = FMMode == 1 ? cut + FM * FMAmt * 12 : cut;\n"
                "fc = min(mtof(cut), srate * 0.45);\n"
@@ -618,8 +615,7 @@ std::string ScriptNode::templateFor (const Node& n)
     {
         // generic: pass the first input through (edit the DSP here)
         std::string firstIn = inNames.empty() ? "0" : inNames[0];
-        body = "\n@sample\n// TODO: this module's DSP lives in C++ (" + s.id + "). Use 'Edit C++ source' to read it,\n"
-               "// then re-create the behaviour here. For now the first input is passed through.\n";
+        body = "\n@sample\n// Script draft: pass-through only. Native DSP (" + s.id + ") is not implemented here.\n";
         for (auto& o : outNames) body += o + " = " + firstIn + ";\n";
     }
     if (s.outs.empty()) body += "";

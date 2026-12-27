@@ -13,10 +13,45 @@
 #pragma once
 #include "Theme.h"
 #include "../Core/SGEngine.h"
+#include "ModuleControlPolicy.h"
+#include "ModernFaces.h"
+#include <iterator>
 
+namespace sg::vulkan { class PanelWorker; }
 namespace sgui::graphs
 {
+// Keep advanced DSP choices out of automatically generated module faces.
+// Parameters remain available in the Inspector and retain their saved values.
+inline bool showAutomaticChoice (const sg::NodeSpec& spec, int index, bool fmWired = false)
+{
+    if (index < 0 || index >= (int) spec.params.size()) return false;
+    const auto& p = spec.params[(size_t) index];
+    if (! p.isChoice() || !modulecontrols::visible(spec, index, fmWired)) return false;
+    const auto name = juce::String (p.name).toLowerCase();
+    if (name.contains ("anti-alias") || name.contains ("antialias") || name.contains ("anti alias")) return false;
+    return true;
+}
+
 enum class Kind { None, Osc, Filter, Shaper, ADSR, AD, Comp, Delay, Level, Reverb, Mod, Spectrum, Vocoder };
+
+// A second display below a graph is part of the same module face in Grid and Panel.
+inline bool hasSecondaryDisplay (const std::string& editor, Kind kind)
+{
+    if (kind == Kind::Vocoder || (kind == Kind::Shaper && editor == "curve")) return false;
+    if (modern::handles(editor)) return true;
+    // Reserve height only for an editor that actually paints a secondary face.
+    // Generic full-window editor tags (juce_dsp, filter_lab, delay, etc.) do not
+    // imply a second display on the compact face.
+    static constexpr const char* rendered[] = {
+        "chronoflow", "compressor", "convolver", "cppcode", "curve", "eq_spectrogram",
+        "fileplayer", "filerec", "groupview", "limiter", "matrix10", "modal", "partials",
+        "plugin", "proeq", "readout", "resonator", "resynth", "resynthx", "sample",
+        "sampler", "scope", "scope4", "script", "sequencer", "specfilter", "spectrum_view",
+        "steps", "suppressor", "trancegate", "transient", "wavetable", "xy_view"
+    };
+    return std::any_of(std::begin(rendered),std::end(rendered),[&](const char* id){ return editor == id; });
+}
+
 enum class Axis { None, Norm, FreqPitch, FreqHz, Harm };      // Harm: harmonic number 1..1024 on a log axis    // how a drag position maps to a parameter
 
 struct GraphDef
@@ -44,7 +79,7 @@ void setBlockStamp (int stamp) noexcept;
 uint64_t liveParamSignature (const sg::Node&);
 
 // drawing / editing (r = graph area)
-void draw (juce::Graphics&, juce::Rectangle<float> r, const sg::Node&, const GraphDef&, juce::Colour, int hotHandle, float zoom = 1.0f);
+void draw (juce::Graphics&, juce::Rectangle<float> r, const sg::Node&, const GraphDef&, juce::Colour, int hotHandle, float zoom = 1.0f, sg::vulkan::PanelWorker* gpu = nullptr);
 int  hitHandle (juce::Rectangle<float> r, const sg::Node&, const GraphDef&, juce::Point<float> p);   // -1 none
 void dragHandle (juce::Rectangle<float> r, sg::Node&, const GraphDef&, int handle, juce::Point<float> p, bool fine);
 void resetOwned (sg::Node&, const GraphDef&);

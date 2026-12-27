@@ -737,8 +737,8 @@ void CppCodeNode::rebuildSpec (const cpp::Decl& d)
     s.defaultGlobal = d.global;
     const size_t np = s.params.size();
     params = std::make_unique<std::atomic<float>[]> (std::max<size_t> (np, 1));
-    smPrev.assign (np, 0.0f); smNow.assign (np, 0.0f); smBlockPrev.assign (np, 0.0f); smBlockNow.assign (np, 0.0f);
-    for (size_t i = 0; i < np; ++i) { params[i].store (s.params[i].defV); smPrev[i] = smNow[i] = s.params[i].defV; }
+    smPrev.assign (np, 0.0f); smNow.assign (np, 0.0f); smBlockPrev.assign (np, 0.0f); smBlockNow.assign (np, 0.0f); parameterRamps.resize (np);
+    for (size_t i = 0; i < np; ++i) { params[i].store (s.params[i].defV); smPrev[i] = smNow[i] = s.params[i].defV; parameterRamps[i].snap (s.params[i].defV); }
     watchNames.clear();
     for (const auto& u : d.ui)
         if ((u.kind == "meter" || u.kind == "led" || u.kind == "value" || u.kind == "lcd") && ! u.a.empty()

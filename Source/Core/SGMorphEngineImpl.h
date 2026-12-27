@@ -185,12 +185,12 @@ std::vector<std::string> MorphEngineNode::sourceNames() const
     std::vector<std::string> r; if (auto* c = cur.load()) for (auto& s : c->src) r.push_back (s->name);
     return r;
 }
-void MorphEngineNode::addAudioSourceAsync (std::vector<float> mono, float sr, std::string name)
+void MorphEngineNode::addAudioSourceAsync (std::vector<float> mono, float sourceRate, std::string name)
 {
     ++analysing;
-    jobs.emplace_back ([this, mono = std::move (mono), sr, name]
+    jobs.emplace_back ([this, mono = std::move (mono), sourceRate, name]
     {
-        auto s = audioSource (mono, sr, name, nullptr);
+        auto s = audioSource (mono, sourceRate, name, nullptr);
         if (s) addSource (std::move (s));
         --analysing;
     });
@@ -266,13 +266,13 @@ void MorphEngineNode::process (const Ctx& c, const float* const* in, float* cons
     if (vp == nullptr || set == nullptr || set->src.empty()) { std::fill (L, L + c.n, 0.0f); std::fill (R, R + c.n, 0.0f); return; }
     auto& v = *vp;
     const size_t N = std::min<size_t> (set->src.size(), 1024);
-    float wT[1024], wF[1024], wN[1024];
+    float localWT[1024], localWF[1024], localWN[1024];
     const float sharp = 1.0f + 7.0f * clampf (p (pSharp), 0.0f, 1.0f);
     const float tx = SG_IN (1, 0)[0], ty = SG_IN (2, 0)[0];
     const bool link = pi (pLink) == 1;
-    weights (*set, tx, ty, sharp, wT);
-    if (link) { std::copy (wT, wT + N, wF); std::copy (wT, wT + N, wN); }
-    else { weights (*set, SG_IN (3, 0)[0], SG_IN (4, 0)[0], sharp, wF); weights (*set, p (pNX), p (pNY), sharp, wN); }
+    weights (*set, tx, ty, sharp, localWT);
+    if (link) { std::copy (localWT, localWT + N, localWF); std::copy (localWT, localWT + N, localWN); }
+    else { weights (*set, SG_IN (3, 0)[0], SG_IN (4, 0)[0], sharp, localWF); weights (*set, p (pNX), p (pNY), sharp, localWN); }
     const int mode = pi (pPlay); const float pos = clampf (SG_IN (5, 0)[0], 0.0f, 1.0f), speed = std::max (0.0f, p (pSpeed));
     const int timeMode = pi (pTimeMode);
     const bool common = timeMode >= 1;
@@ -281,11 +281,11 @@ void MorphEngineNode::process (const Ctx& c, const float* const* in, float* cons
     if (timeMode == 2)
     {
         int M = 64; double ws = 0;
-        for (size_t i = 0; i < N; ++i) if (wT[i] + wF[i] + wN[i] > 0.0f) M = std::min (M, (int) set->src[i]->onsets.size());
+        for (size_t i = 0; i < N; ++i) if (localWT[i] + localWF[i] + localWN[i] > 0.0f) M = std::min (M, (int) set->src[i]->onsets.size());
         if (M == 64) M = 0;
         for (size_t i = 0; i < N; ++i)
         {
-            const float w = wT[i] + wF[i] + wN[i]; if (w <= 0.0f) continue;
+            const float w = localWT[i] + localWF[i] + localWN[i]; if (w <= 0.0f) continue;
             for (int j = 0; j < M; ++j) ar.knot[j] += w * set->src[i]->onsets[(size_t) j];
             ar.end += w * set->src[i]->duration(); ws += w;
         }
@@ -305,7 +305,7 @@ void MorphEngineNode::process (const Ctx& c, const float* const* in, float* cons
     ds.lock = clampf (p (pLock), 0, 1); ds.tilt = clampf (p (pTilt), -1, 1); ds.drift = clampf (p (pDrift), 0, 1); ds.stretch = clampf (p (pStretch), -1, 1); ds.width = clampf (p (pWidth), 0, 1);
     const float noiseLvl = std::max (0.0f, p (pNoise)), tune = p (pTune) + p (pFine) * 0.01f;
     auto& b = v.bank;
-    float mixRatio[H + 1], mixAmp[H + 1], mixNoise[NB];
+    float localRatio[H + 1], localAmp[H + 1], localNoise[NB];
     float fbuf[32];
     const float l0 = smoothStart (pLevel), l1 = smoothEnd (pLevel);
 
@@ -314,12 +314,12 @@ void MorphEngineNode::process (const Ctx& c, const float* const* in, float* cons
         const int m = std::min (32, c.n - i0);
         // ---- mix the sources at this time
         int K = 1;
-        std::fill (mixAmp, mixAmp + H + 1, 0.0f); std::fill (mixNoise, mixNoise + NB, 0.0f);
+        std::fill (localAmp, localAmp + H + 1, 0.0f); std::fill (localNoise, localNoise + NB, 0.0f);
         float logSum[H + 1], wSum[H + 1];
         std::fill (logSum, logSum + H + 1, 0.0f); std::fill (wSum, wSum + H + 1, 0.0f);
         for (size_t s = 0; s < N; ++s)
         {
-            if (wT[s] == 0.0f && wF[s] == 0.0f && wN[s] == 0.0f) continue;
+            if (localWT[s] == 0.0f && localWF[s] == 0.0f && localWN[s] == 0.0f) continue;
             const Source& src = *set->src[s];
             float fp;
             if (timeMode == 2 && ar.end > 0.0f)
@@ -330,27 +330,27 @@ void MorphEngineNode::process (const Ctx& c, const float* const* in, float* cons
             }
             else fp = framePos (src, v.t * speed, mode, pos, common, commonLen);
             const int f0 = std::min ((int) fp, src.frames - 1), f1 = std::min (f0 + 1, src.frames - 1); const float fr = fp - (float) f0;
-            const int P = std::min (src.partials, limit);
-            K = std::max (K, P);
+            const int partialCount = std::min (src.partials, limit);
+            K = std::max (K, partialCount);
             const float* a0 = &src.amp[(size_t) (f0 * src.partials)]; const float* a1 = &src.amp[(size_t) (f1 * src.partials)];
             const float* r0 = &src.ratio[(size_t) (f0 * src.partials)]; const float* r1 = &src.ratio[(size_t) (f1 * src.partials)];
-            for (int k = 0; k < P; ++k)
+            for (int k = 0; k < partialCount; ++k)
             {
                 const float a = a0[k] + (a1[k] - a0[k]) * fr;
-                mixAmp[k + 1] += wT[s] * a;
-                if (a > 1e-6f && wF[s] > 0.0f) { const float r = r0[k] + (r1[k] - r0[k]) * fr; logSum[k + 1] += wF[s] * std::log (std::max (r, 1e-3f)); wSum[k + 1] += wF[s]; }
+                localAmp[k + 1] += localWT[s] * a;
+                if (a > 1e-6f && localWF[s] > 0.0f) { const float r = r0[k] + (r1[k] - r0[k]) * fr; logSum[k + 1] += localWF[s] * std::log (std::max (r, 1e-3f)); wSum[k + 1] += localWF[s]; }
             }
-            if (wN[s] > 0.0f)
-                for (int q = 0; q < NB; ++q) mixNoise[q] += wN[s] * (src.noise[(size_t) (f0 * NB + q)] * (1 - fr) + src.noise[(size_t) (f1 * NB + q)] * fr);
+            if (localWN[s] > 0.0f)
+                for (int q = 0; q < NB; ++q) localNoise[q] += localWN[s] * (src.noise[(size_t) (f0 * NB + q)] * (1 - fr) + src.noise[(size_t) (f1 * NB + q)] * fr);
         }
-        for (int k = 1; k <= K; ++k) mixRatio[k] = wSum[k] > 0.0f ? std::exp (logSum[k] / wSum[k]) : (float) k;
+        for (int k = 1; k <= K; ++k) localRatio[k] = wSum[k] > 0.0f ? std::exp (logSum[k] / wSum[k]) : (float) k;
         if (field.active())                                                  // v29.18 per-partial modulation field
-            for (int k = 1; k <= K; ++k) { if (mixAmp[k] <= 0.0f) continue; float g, fm; field.eval (mixRatio[k], v.t, g, fm); mixAmp[k] *= g; mixRatio[k] *= fm; }
+            for (int k = 1; k <= K; ++k) { if (localAmp[k] <= 0.0f) continue; float g, fm; field.eval (localRatio[k], v.t, g, fm); localAmp[k] *= g; localRatio[k] *= fm; }
         // ---- partials
         if (! (ds == b.last) || b.K == 0 || b.lastPartials != K) { b.configure (ds, K); b.lastPartials = K; }
-        for (int k = 1; k <= pdet::kK; ++k) b.target[k] = k <= K ? mixAmp[k] : 0.0f;
+        for (int k = 1; k <= pdet::kK; ++k) b.target[k] = k <= K ? localAmp[k] : 0.0f;
         if (b.needReset) { b.reset (nullptr, true); b.needReset = false; }
-        b.applyRatios (mixRatio);
+        b.applyRatios (localRatio);
         const float pitch0 = SG_IN (0, 0)[i0] + tune;
         for (int q = 0; q < m; ++q) fbuf[q] = pitchToFreq (SG_IN (0, 0)[i0 + q] + tune);
         (void) pitch0;
@@ -361,7 +361,7 @@ void MorphEngineNode::process (const Ctx& c, const float* const* in, float* cons
         {
             for (int q = 0; q < NB; ++q)
             {
-                const float g = mixNoise[q] * noiseLvl;
+                const float g = localNoise[q] * noiseLvl;
                 if (g <= 1e-6f) continue;
                 const float hz = std::min (rx::bandFreq (q), 0.45f * c.sr), bw = 0.35f * hz;
                 const float r = std::exp (-(float) M_PI * bw / c.sr), cw = 2.0f * r * std::cos (2.0f * (float) M_PI * hz / c.sr);

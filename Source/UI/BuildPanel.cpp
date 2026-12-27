@@ -35,8 +35,8 @@ BuildPanel::BuildPanel (SpectraGridProcessor& p) : proc (p), productPreview (p)
     archBox.onChange = [this] { detectToolchain(); repaint(); };
 
     clapTg.setTooltip ("CLAP plugin for compatible hosts via clap-juce-extensions (MIT). "
-                       "Needs the CLAP SDK: Get free compiler > tick 'CLAP SDK'.");
-    for (auto* t : { &vst3Tg, &standaloneTg, &auTg, &lv2Tg, &clapTg, &installTg, &runAfterTg, &glTg, &cleanTg, &ltoTg })
+                       "The first CLAP build downloads the SDK automatically from GitHub.");
+    for (auto* t : { &vst3Tg, &standaloneTg, &auTg, &lv2Tg, &clapTg, &installTg, &runAfterTg, &glTg, &cleanTg, &ltoTg, &vulkanTg })
     {
         addAndMakeVisible (t);
         t->onClick = [this] { saveSettings(); repaint (monitorArea); };
@@ -50,6 +50,7 @@ BuildPanel::BuildPanel (SpectraGridProcessor& p) : proc (p), productPreview (p)
     runAfterTg.setTooltip ("Launch the built standalone with its console output captured in the Run / Debug tab");
     glTg.setTooltip ("Build with the OpenGL accelerated UI (turn off for machines without OpenGL)");
     glTg.setVisible (false);
+    vulkanTg.setTooltip ("Compile and test Vulkan compute for filter response and spectrum FFTs. Uses CPU fallback. Native C++ compilation and audio processing stay on CPU.");
     cleanTg.setTooltip ("Delete the build folder first (full rebuild)");
     ltoTg.setTooltip ("Link-time optimisation for the final release (slower links - leave off while iterating)");
 
@@ -94,7 +95,7 @@ BuildPanel::BuildPanel (SpectraGridProcessor& p) : proc (p), productPreview (p)
        #endif
         outDir.createDirectory(); saveSettings();
         log.clear(); logLines = 0; issueCache.clear(); problems.updateContent();
-        runner.start (st, proc.patchToString());
+        runner.start (st, prepareProductPatch());
     };
     openSlnBtn.setTooltip ("Open the generated solution in Visual Studio");
     openSlnBtn.onClick = [this] { if (auto f = runner.getSolutionFile(); f.existsAsFile()) f.startAsProcess(); };
@@ -113,7 +114,8 @@ BuildPanel::BuildPanel (SpectraGridProcessor& p) : proc (p), productPreview (p)
     {
         // the actual output directory: where the last products were written, else the configured output folder
         juce::File d = outDir;
-        if (auto prods = runner.getProducts(); ! prods.isEmpty()) d = prods.getFirst().getParentDirectory();
+        if (auto prods = runner.getProducts(); ! prods.isEmpty()) d = prods.getFirst().getParentDirectory().getParentDirectory();
+        else if (auto project = runner.getProjectDir(); project.getParentDirectory() == outDir.getChildFile ("Projects")) d = project;
         if (! d.isDirectory()) d = outDir;
         d.createDirectory();
         if (d.isDirectory()) d.startAsProcess();
@@ -131,6 +133,7 @@ BuildPanel::BuildPanel (SpectraGridProcessor& p) : proc (p), productPreview (p)
     {
         t->setMultiLine (true, false);
         t->setReadOnly (true);
+        t->setPopupMenuEnabled (true);
         t->setScrollbarsShown (true);
         t->setCaretVisible (false);
         t->setFont (monoFont (12.5f));
@@ -153,6 +156,7 @@ BuildPanel::BuildPanel (SpectraGridProcessor& p) : proc (p), productPreview (p)
     sourcePage.addAndMakeVisible (*sourcePage.ed);
 
     // navigation: Product UI -> Problems -> Source -> Output Folder -> Terminal
+    productPreview.productOnly = true;
     productPreview.hideModeButton = true;           // Edit Layout (on the tab row) switches editing; no PLAY button
     tabs.addTab ("Product UI", col::panel, &productPreview, false);
     tabs.addTab ("Problems", col::panel, &problems, false);
@@ -251,6 +255,7 @@ void BuildPanel::loadSettings()
     runAfterTg.setToggleState (s.getBoolValue ("runAfter", false), juce::dontSendNotification);
     glTg.setToggleState (s.getBoolValue ("opengl", true), juce::dontSendNotification);
     ltoTg.setToggleState (s.getBoolValue ("lto", false), juce::dontSendNotification);
+    vulkanTg.setToggleState (s.getBoolValue ("vulkanFFT", false), juce::dontSendNotification);
     srcDir = toolchain::findSourceRoot (s.getValue ("sourceDir", proc.sourceFolderForExport));
     juceDir = toolchain::findJuce (srcDir, s.getValue ("juceDir"));
     outDir = juce::File (s.getValue ("outputDir", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Spectra Grid Builds").getFullPathName()));
@@ -276,6 +281,7 @@ void BuildPanel::saveSettings()
     s.setValue ("runAfter", runAfterTg.getToggleState());
     s.setValue ("opengl", glTg.getToggleState());
     s.setValue ("lto", ltoTg.getToggleState());
+    s.setValue ("vulkanFFT", vulkanTg.getToggleState());
     if (srcDir != juce::File()) { s.setValue ("sourceDir", srcDir.getFullPathName()); proc.sourceFolderForExport = srcDir.getFullPathName(); }
     if (juceDir != juce::File()) s.setValue ("juceDir", juceDir.getFullPathName());
     s.setValue ("outputDir", outDir.getFullPathName());
@@ -353,6 +359,7 @@ BuildSettings BuildPanel::currentSettings() const
     s.opts.clapExtDir = freetc::tools().clapExt;
     s.arch = juce::jmax (0, archBox.getSelectedId() - 1);
     s.opts.openGL = glTg.getToggleState();
+    s.opts.vulkanFFT = vulkanTg.getToggleState();
     s.opts.juceDir = juceDir;
     s.release = configBox.getSelectedId() != 2;
     s.generator = juce::jmax (0, genBox.getSelectedId() - 1);
@@ -369,6 +376,16 @@ BuildSettings BuildPanel::currentSettings() const
     return s;
 }
 
+juce::String BuildPanel::prepareProductPatch()
+{
+    // Resolve the current design before taking the immutable build snapshot.
+    productPreview.loadFromPatch();
+    if (productPreview.isEmpty()) productPreview.autoBuild();
+    productPreview.setEditMode (editLayoutBtn.getToggleState());
+    previewPatchVersion = proc.patchVersion.load();
+    return proc.productPatchToString (productPreview.productPanelXml());
+}
+
 void BuildPanel::startBuild()
 {
     if (runner.isBusy()) return;
@@ -383,7 +400,7 @@ void BuildPanel::startBuild()
     outDir.createDirectory();
     saveSettings();
     log.clear(); logLines = 0; issueCache.clear(); problems.updateContent();
-    runner.start (s, proc.patchToString());
+    runner.start (s, prepareProductPatch());
     cleanTg.setToggleState (false, juce::dontSendNotification);
 }
 
@@ -403,7 +420,7 @@ void BuildPanel::exportOnly()
     outDir.createDirectory();
     saveSettings();
     log.clear(); logLines = 0;
-    runner.exportOnly (currentSettings(), proc.patchToString());
+    runner.exportOnly (currentSettings(), prepareProductPatch());
 }
 
 //------------------------------------------------------------------------------
@@ -445,10 +462,12 @@ void BuildPanel::timerCallback()
     runner.drainRunLines (rl);
     for (auto& l : rl)
     {
+        const auto selection = runLog.getHighlightedRegion();
         runLog.moveCaretToEnd();
         runLog.setColour (juce::TextEditor::textColourId, l.contains ("exit code") ? (l.contains ("exit code 0 ") ? col::accent : col::error)
                                                          : (l.containsIgnoreCase ("error") || l.containsIgnoreCase ("assert") ? col::error : col::text));
         runLog.insertTextAtCaret (l + "\n");
+        if (! selection.isEmpty()) runLog.setHighlightedRegion (selection);
     }
     const auto st = runner.getState();
     if (lines.size() > 0 || st != lastState)
@@ -525,6 +544,25 @@ void BuildPanel::paintListBoxItem (int row, juce::Graphics& g, int w, int h, boo
     g.drawText (file, 24, 0, 230, h, juce::Justification::centredLeft, true);
     g.setColour (col::text);
     g.drawText ((is.code.isNotEmpty() && is.file.isNotEmpty() ? is.code + "  " : juce::String()) + is.message, 260, 0, w - 266, h, juce::Justification::centredLeft, true);
+}
+
+void BuildPanel::listBoxItemClicked (int row, const juce::MouseEvent& e)
+{
+    if (! e.mods.isPopupMenu() || row < 0 || row >= (int) issueCache.size()) return;
+    auto format = [] (const BuildIssue& i) { return i.file + ":" + juce::String (i.line) + " " + i.code + " " + i.message; };
+    juce::StringArray all, errors, warnings;
+    for (const auto& issue : issueCache) { all.add (format (issue)); (issue.isError ? errors : warnings).add (format (issue)); }
+    const auto selected = format (issueCache[(size_t) row]);
+    juce::PopupMenu menu;
+    menu.addItem (1, "Copy"); menu.addItem (2, "Copy All");
+    menu.addItem (3, "Copy Errors"); menu.addItem (4, "Copy Warnings"); menu.addItem (5, "Select All");
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&problems),
+        [safe = juce::Component::SafePointer<BuildPanel> (this), selected, all, errors, warnings] (int choice)
+        {
+            if (! safe || choice == 0) return;
+            if (choice == 5) { if (safe->getNumRows() > 0) safe->problems.selectRangeOfRows (0, safe->getNumRows() - 1); return; }
+            juce::SystemClipboard::copyTextToClipboard (choice == 1 ? selected : (choice == 2 ? all : choice == 3 ? errors : warnings).joinIntoString ("\n"));
+        });
 }
 
 void BuildPanel::listBoxItemDoubleClicked (int row, const juce::MouseEvent&)
@@ -611,14 +649,20 @@ void BuildPanel::paint (juce::Graphics& g)
     {
         auto in = monitorArea.reduced (14, 10);
         const auto st = runner.getState();
-        const auto c = st == BuildRunner::State::Succeeded ? okCol : st == BuildRunner::State::Failed ? col::error
+        const bool outputWarning = st == BuildRunner::State::Succeeded
+            && std::any_of (issueCache.begin(), issueCache.end(), [] (const auto& issue) { return issue.code == "output"; });
+        const auto c = outputWarning ? col::warn : st == BuildRunner::State::Succeeded ? okCol : st == BuildRunner::State::Failed ? col::error
                      : st == BuildRunner::State::Cancelled ? col::warn : col::accent;
         juce::String head, sub;
         switch (st)
         {
             case BuildRunner::State::Idle:      head = "Ready to build"; sub = "Builds the current patch as a plugin with its panel embedded."; break;
             case BuildRunner::State::Running:   head = "Building"; sub = runner.getStage(); break;
-            case BuildRunner::State::Succeeded: head = "Build succeeded"; sub = juce::String (runner.getProducts().size()) + " product(s) in the output folder"; break;
+            case BuildRunner::State::Succeeded:
+                head = outputWarning ? "Built with output warnings" : "Build succeeded";
+                sub = outputWarning ? juce::String ("See Problems for file locations")
+                                    : juce::String (runner.getProducts().size()) + " product(s) in the output folder";
+                break;
             case BuildRunner::State::Failed:    head = "Build failed"; sub = "See Problems and the Terminal"; break;
             case BuildRunner::State::Cancelled: head = "Build stopped"; sub = "Cancelled by the user"; break;
         }
@@ -707,7 +751,7 @@ void BuildPanel::layoutForm (juce::Rectangle<int> r)
     r.removeFromTop (6);
     // collapsed sections: one open at a time keeps the column within the window
     const std::vector<std::vector<juce::Component*>> members {
-        { &genBox, &archBox, &jobsBox, &cleanTg, &ltoTg, &installTg, &runAfterTg },
+        { &genBox, &archBox, &jobsBox, &cleanTg, &ltoTg, &installTg, &runAfterTg, &vulkanTg },
         { &srcPath, &srcBtn, &jucePath, &juceBtn, &outPath, &outBtn },
         { &detectBtn, &freeBtn },
         { &updateBothBtn, &exportBtn, &runBtn, &stopBtn, &slnBtn, &openSlnBtn } };
@@ -726,6 +770,7 @@ void BuildPanel::layoutForm (juce::Rectangle<int> r)
             { auto x = row(); genBox.setBounds (x.removeFromLeft (x.getWidth() / 2 - 3)); x.removeFromLeft (6); archBox.setBounds (x); }
             { auto x = row(); jobsBox.setBounds (x.removeFromLeft (x.getWidth() / 2 - 3)); x.removeFromLeft (6); cleanTg.setBounds (x.removeFromLeft (x.getWidth() / 2)); ltoTg.setBounds (x); }
             { auto x = row (bs (24.0f)); const int half = x.getWidth() / 2; installTg.setBounds (x.removeFromLeft (half - 3)); x.removeFromLeft (6); runAfterTg.setBounds (x); }
+            vulkanTg.setBounds (row (bs (24.0f)));
         }
         else if (i == 1)
         {

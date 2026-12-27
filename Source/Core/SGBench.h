@@ -11,6 +11,7 @@
 // =============================================================================
 #pragma once
 #include "SGNode.h"
+#include "SGQASimd.h"
 #include <functional>
 #include <memory>
 #include <vector>
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <regex>
+#include <map>
 
 namespace sg::bench
 {
@@ -64,6 +66,9 @@ struct Options
     // v50: the source to check (line number, text); empty = no code checks. cppSource: C++ rules, else Script rules
     std::vector<std::pair<int, std::string>> source;
     bool cppSource = false;
+    bool correctnessOnly = false;
+    bool timingOnly = false;
+    bool adaptiveQA = false;
 };
 
 using Factory = std::function<std::unique_ptr<Node>()>;   // returns a fresh, parameterised, not yet prepared module
@@ -85,10 +90,20 @@ struct Rig
     std::vector<float> inBuf, outBuf;
     std::vector<const float*> ip; std::vector<float*> op;
     VoiceInfo vi; GlobalInfo gi;
+    bool mainBus = false, sideBus = false;
+    float hostSignal[2][kMaxBlock] {}, silence[kMaxBlock] {};
     int64_t t = 0;
-    bool measure = false;
+    bool measure = false, capture = true, scanOnly = false;
+    const std::vector<float>* matrixTone = nullptr;
     std::vector<double> blockUs;
     size_t invalid = 0;
+    ParameterReadProbe reads;
+    int rampProbeParam = -1;
+    int64_t rampJump = -1;
+    float rampFrom = 0, rampTo = 0;
+    bool rampOff = false;
+    int rampSamplesChecked = 0, rampMismatch = 0;
+    bool rampPortFed = false;
     std::vector<float> L, R;
 
     Rig (std::unique_ptr<Node> node, float sampleRate, int blockSize = 64) : n (std::move (node)), sr (sampleRate), B (blockSize)
@@ -98,6 +113,8 @@ struct Rig
         inBuf.assign ((size_t) std::max (1, nIn) * 2 * B, 0.0f); outBuf.assign ((size_t) std::max (1, nOut) * 2 * B, 0.0f);
         for (int i = 0; i < std::max (1, nIn) * 2; ++i) ip.push_back (inBuf.data() + (size_t) i * B);
         for (int i = 0; i < std::max (1, nOut) * 2; ++i) op.push_back (outBuf.data() + (size_t) i * B);
+        mainBus = n->spec.id == "audio_in";
+        sideBus = n->spec.id == "sidechain_in";
         n->prepare (sr);
         n->snapSmoothing();
         gi.sampleRate = sr; gi.bpm = 120.0; gi.playing = true;
@@ -110,7 +127,7 @@ struct Rig
     void render (int N, const std::function<float (int64_t)>& x, const std::function<void (int64_t)>& onBlock = {},
                  const std::function<float (int64_t, int)>& modulation = {})
     {
-        L.assign ((size_t) N, 0.0f); R.assign ((size_t) N, 0.0f);
+        if (capture) { L.resize((size_t)N); R.resize((size_t)N); }
         // A host callback can be larger than the fixed-size buffers in a node.
         // Match engine subdivision and report one timing per host callback.
         for (int host = 0; host < N; host += B)
@@ -121,34 +138,65 @@ struct Rig
             for (int pos = host; pos < end; pos += kMaxBlock)
             {
                 const int nb = std::min (kMaxBlock, end - pos);
-                for (int i = 0; i < nb; ++i)
-                {
-                    const float s = x ? x (t + i) : 0.0f;
-                    for (int p = 0; p < nIn; ++p)
-                    {
-                        const auto& ps = n->spec.ins[(size_t) p];
-                        float v = 0.0f;
-                        if (ps.def == DefSrc::NotePitch) v = vi.pitchEnd;
-                        else if (ps.def == DefSrc::NoteGate) v = vi.gate ? 1.0f : 0.0f;
-                        else if (ps.def == DefSrc::Velocity) v = vi.velocity;
-                        else if (ps.type == SigType::Mod && modulation) v = modulation (t + i, p);
-                        else if (ps.autoMod) v = 0.0f;
-                        else if (ps.type == SigType::Audio) v = s + (ps.param >= 0 && ps.mode == InMode::Add ? n->p (ps.param) : 0.0f);
-                        else if (ps.param >= 0) v = n->p (ps.param);       // unconnected knob-linked input = the knob (as in the engine)
-                        else v = ps.defValue;
-                        inBuf[(size_t) (p * 2) * B + (size_t) i] = v; inBuf[(size_t) (p * 2 + 1) * B + (size_t) i] = v;
+                gi.ppq = (double) t / sr * 2.0;
+                gi.blockSize = nb;
+                n->blockStart (1.0f, gi); // shared runtime parameter ramp
+                if (rampProbeParam >= 0 && rampJump >= 0 && t >= rampJump) {
+                    float check[kMaxBlock];
+                    n->fillSmoothSamples(rampProbeParam, check, nb, 1);
+                    const double duration = std::max(1.0, std::round(sr * ParameterRamp::milliseconds * .001));
+                    for (int i=0;i<nb;++i) {
+                        const double f = rampOff ? 1.0 : std::min(1.0, double(t-rampJump+i+1)/duration);
+                        const double expected = rampFrom + (rampTo-rampFrom)*f;
+                        ++rampSamplesChecked;
+                        if (!std::isfinite(check[i]) || std::abs(check[i]-expected)>1e-5*(1+std::abs(expected))) ++rampMismatch;
                     }
                 }
-                gi.ppq = (double) t / sr * 2.0;
-                n->blockStart (1.0f - std::exp (-(float) nb / (sr * 0.02f)), gi);   // the engine's 20 ms knob smoothing
-                Ctx c; c.n = nb; c.sr = sr; c.voice = voice; c.vi = &vi; c.gi = &gi; c.perVoice = ! n->spec.forceGlobal;
-                const auto begin = std::chrono::steady_clock::now();
-                n->process (c, ip.data(), op.data());
-                if (measure) {
-                    elapsedUs += std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - begin).count();
-                    for (int p = 0; p < nOut * 2; ++p) for (int i = 0; i < nb; ++i) if (! std::isfinite (op[(size_t)p][i])) ++invalid;
+                const float* prepared = matrixTone && t >= 0 && (size_t)(t + nb) <= matrixTone->size()
+                    ? matrixTone->data() + (size_t)t : nullptr;
+                // Same parameter buffer generator as Engine::fillInputs, also in timing mode.
+                float stimulus[kMaxBlock]{};
+                if (!mainBus && !sideBus) {
+                    if (prepared) std::copy_n(prepared, nb, stimulus);
+                    else if (x) for (int i=0;i<nb;++i) stimulus[i]=x(t+i);
                 }
-                if (nOut > 0)
+                for (int p=0;p<nIn;++p) {
+                    const auto& ps=n->spec.ins[(size_t)p];
+                    auto* dst=inBuf.data()+(size_t)(2*p)*B;
+                    const bool audio=ps.type==SigType::Audio && ps.def==DefSrc::Constant && !ps.autoMod;
+                    const bool mod=ps.type==SigType::Mod && bool(modulation);
+                    if (mod) for(int i=0;i<nb;++i) dst[i]=modulation(t+i,p);
+                    else if (ps.def==DefSrc::NotePitch) std::fill_n(dst,nb,vi.pitchEnd);
+                    else if (ps.def==DefSrc::NoteGate) std::fill_n(dst,nb,vi.gate?1.f:0.f);
+                    else if (ps.def==DefSrc::Velocity) std::fill_n(dst,nb,vi.velocity);
+                    else if (!ps.autoMod && ps.param>=0 && (!audio || ps.mode==InMode::Add)) {
+                        n->fillSmoothSamples(ps.param,dst,nb,1);
+                        if (ps.param==rampProbeParam && rampJump>=0 && t>=rampJump) rampPortFed=true;
+                    } else std::fill_n(dst,nb,(!audio && !ps.autoMod)?ps.defValue:0.f);
+                    if (audio) for(int i=0;i<nb;++i) dst[i]+=stimulus[i];
+                    std::copy_n(dst,nb,dst+B);
+                }
+                if (mainBus || sideBus) {
+                    for (int i=0; i<nb; ++i)
+                        hostSignal[0][i] = hostSignal[1][i] = prepared ? prepared[i] : x ? x(t+i) : 0.f;
+                    for (int ch=0; ch<2; ++ch) {
+                        gi.audioIn[ch] = mainBus ? hostSignal[ch] : silence;
+                        gi.sideIn[ch] = sideBus ? hostSignal[ch] : silence;
+                    }
+                }
+                Ctx c; c.n = nb; c.sr = sr; c.voice = voice; c.vi = &vi; c.gi = &gi; c.perVoice = ! n->spec.forceGlobal;
+                const auto begin = measure ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+                auto* previousProbe = tlsParameterProbe;
+                if (rampProbeParam >= 0 && rampJump >= 0 && t >= rampJump) {
+                    reads.node=n.get(); reads.param=rampProbeParam; tlsParameterProbe=&reads;
+                }
+                struct RestoreProbe { ParameterReadProbe* old; ~RestoreProbe(){tlsParameterProbe=old;} } restore{previousProbe};
+                n->process (c, ip.data(), op.data());
+                if (measure || scanOnly) {
+                    if (measure) elapsedUs += std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - begin).count();
+                    for (int p = 0; p < nOut * 2; ++p) invalid += sg::qascan::countNonFinite(op[(size_t)p], (size_t)nb);
+                }
+                if (capture && nOut > 0)
                     for (int i = 0; i < nb; ++i) { L[(size_t) (pos + i)] = outBuf[(size_t) (outPort * 2) * B + (size_t) i]; R[(size_t) (pos + i)] = outBuf[(size_t) (outPort * 2 + 1) * B + (size_t) i]; }
                 t += nb;
             }
@@ -181,7 +229,7 @@ inline Harm harmonics (const std::vector<double>& p, double f0, float sr, int N)
 {
     Harm H;
     const int half = N / 2;
-    std::vector<uint8_t> used ((size_t) half + 1, 0);
+    std::vector<uint8_t> used ((size_t) half + 1, uint8_t{0});
     for (int k = 0; k < 6 && k <= half; ++k) used[(size_t) k] = 1;          // DC
     const double binHz = sr / (double) N;
     for (int h = 1; h <= 1000; ++h)
@@ -196,6 +244,29 @@ inline Harm harmonics (const std::vector<double>& p, double f0, float sr, int N)
     }
     for (int k = 0; k <= half; ++k) { if (k >= 6) H.total += p[(size_t) k]; if (! used[(size_t) k]) H.rest += p[(size_t) k]; }
     return H;
+}
+// Energy near predicted folds of harmonics 2..16. Exclude DC and all
+// in-band harmonic windows. A match is evidence, not proof of aliasing.
+inline double foldPower(const std::vector<double>& p, double hz, double sr, int n)
+{
+    if (!(hz > 0 && hz < sr * .5) || n < 16 || p.size() < (size_t)(n/2)) return 0;
+    const double bin = hz * n / sr;
+    int seen[15] {};
+    int count = 0;
+    double energy = 0;
+    for (int h = 2; h <= 16; ++h) {
+        if (h * hz <= sr * .5) continue;
+        const int centre = (int)std::lround(std::abs(std::remainder(h * bin, (double)n)));
+        if (centre < 10 || centre >= n/2 - 4) continue;
+        const double nearest = std::round(centre / bin) * bin;
+        if (std::abs(centre - nearest) <= 8.5) continue;
+        bool duplicate = false;
+        for (int j=0; j<count; ++j) if (std::abs(centre-seen[j])<=8) duplicate=true;
+        if (duplicate) continue;
+        seen[count++] = centre;
+        for (int k=centre-4;k<=centre+4;++k) energy += p[(size_t)k];
+    }
+    return energy;
 }
 inline double meanAbs (const std::vector<float>& x, size_t a, size_t b) { double s = 0; for (size_t i = a; i < b && i < x.size(); ++i) s += std::abs (x[i]); return s / std::max<size_t> (1, b - a); }
 inline double rms (const std::vector<float>& x, size_t a, size_t b) { double s = 0; for (size_t i = a; i < b && i < x.size(); ++i) s += (double) x[i] * x[i]; return std::sqrt (s / std::max<size_t> (1, b - a)); }
@@ -322,7 +393,7 @@ inline void doctor (Report& rep, const Factory& make, float sr, bool generator)
             }
         }
         // aliasing sweep at 0 dBFS
-        double worstA = -200, worstAF = 0;
+        double worstA = -200, worstAF = 0, foldAtWorst = 0;
         for (double f0 : { 1000.0, 2000.0, 3000.0, 4500.0, 6000.0, 8000.0, 10000.0, 12000.0, 14000.0, 16000.0, 18000.0 })
         {
             if (f0 > sr * 0.45) break;
@@ -332,13 +403,14 @@ inline void doctor (Report& rep, const Factory& make, float sr, bool generator)
             if (H.h[1] < 1.0e-14) continue;
             const double a = dbp (H.rest / H.h[1]);
             rep.aliasHz.push_back ((float) f0); rep.aliasCurveDb.push_back ((float) a);
-            if (a > worstA) { worstA = a; worstAF = f0; }
+            if (a > worstA) { worstA = a; worstAF = f0; foldAtWorst = foldPower(P,f,sr,N) / std::max(1.e-30,H.rest); }
         }
         if (! rep.aliasHz.empty())
         {
+            rep.add(G, "Fold candidates at worst sweep point", fmt("%.2f %% of residual power near predicted folds", 100.0 * foldAtWorst), Info);
             const Verdict v = worstA > -40 ? Fail : worstA > -70 ? Warn : Pass;
-            rep.add (G, "Aliasing sweep (1 - 18 kHz)", fmt2 ("worst %.1f dB below the tone at %.0f Hz", -worstA, worstAF), v,
-                     v == Pass ? "" : "Fold-back rises with the input frequency: oversample the non-linear stage 2x - 4x (half-band up, process, half-band down), or use ADAA (antiderivative anti-aliasing) for the shaper.");
+            rep.add (G, "Non-harmonic residual sweep (1 - 18 kHz)", fmt2 ("worst %.1f dB below the tone at %.0f Hz", -worstA, worstAF), v,
+                     v == Pass ? "" : "Residual includes noise, modulation and transients. Verify fold frequencies before changing oversampling.");
         }
         // harmonic signature (from the 0 dBFS harmonic bars)
         if (rep.harmDb.size() >= 6)
@@ -379,8 +451,8 @@ inline void doctor (Report& rep, const Factory& make, float sr, bool generator)
         if (! rep.aliasHz.empty())
         {
             const Verdict v = worstA > -30 ? Fail : worstA > -60 ? Warn : Pass;
-            rep.add (G, "Aliasing across the keyboard", fmt2 ("worst %.1f dB below the tone (note %.0f)", -worstA, worstN), v,
-                     v == Pass ? "" : "High notes alias: band-limit the waveform (polyBLEP / polyBLAMP at every jump or corner, wavetables with mip-maps, or 2x-4x oversampling of the oscillator core).");
+            rep.add (G, "Non-harmonic residual across the keyboard", fmt2 ("worst %.1f dB below the tone (note %.0f)", -worstA, worstN), v,
+                     v == Pass ? "" : "Check noise, modulation and tuning first. Compare with a higher sample rate to identify possible aliasing.");
         }
         if (! rep.pitchCents.empty())
         {
@@ -496,7 +568,10 @@ inline Report run (const Factory& make, const Options& opt = {})
     // effect: no response to the test tone, and 'aliasing 131 dB above the tone' marked FAIL)
     bool notePitch = false;
     for (auto& p : probe->spec.ins) if (p.def == DefSrc::NotePitch) notePitch = true;
+    if (probe->spec.id == "audio_in" || probe->spec.id == "sidechain_in") hasAudioIn = true;
     rep.generator = ! hasAudioIn || probe->spec.cat == Category::Osc || (notePitch && probe->spec.cat != Category::FX && probe->spec.cat != Category::Filter);
+    const bool pitched = notePitch || std::any_of(probe->spec.ins.begin(),probe->spec.ins.end(),
+        [](const auto& port){return port.type==SigType::Pitch;});
     const int N = opt.quick ? 8192 : 16384;
     const std::string G1 = "Health", G2 = rep.generator ? "Tone" : "Response", G3 = "Distortion", G4 = "Performance";
 
@@ -510,23 +585,34 @@ inline Report run (const Factory& make, const Options& opt = {})
         Rig r (make(), sr);
         if (rep.generator) r.noteOn (48);
         const double f = binF (220.0);
+        r.measure = !hasAudioOut && !opt.timingOnly;
         secs = timed ([&] { r.render (N + 32768, rep.generator ? std::function<float (int64_t)> {} : sine (f, 0.5f)); });
         rendered = N + 32768;
+        if (!hasAudioOut && !opt.timingOnly)
+            rep.add(G1, "Control output", "nonfinite samples: " + std::to_string(r.invalid), r.invalid ? Fail : Pass);
         mainL = r.L; mainR = r.R;
     }
     rep.nsPerSample = (float) (secs * 1.0e9 / (double) rendered);
+    if (!opt.timingOnly && hasAudioOut) {
     const float pk = peak (mainL);
     int runaway = 0; for (float v : mainL) if (std::abs (v) >= 63.9f) ++runaway;
     if (runaway > 0) rep.add (G1, "Stability", "output stuck at the +-64 safety limit", Fail, "Something explodes (a filter with feedback >= 1, a division by a tiny number, a missing clamp). Check feedback paths and denominators.");
     else rep.add (G1, "Stability", "no runaway values", Pass);
     {
-        double dc = 0, wsum = 0;                                // window-weighted mean: no error from partial cycles
-        for (int i = 0; i < N; ++i) { const double w = bh (i, N); dc += w * mainL[mainL.size() - (size_t) N + (size_t) i]; wsum += w; }
-        dc /= wsum; if (std::abs (dc) < 5.0e-6) dc = 0.0;
-        const double level = rms (mainL, 8192, mainL.size());
-        const double rel = std::abs (dc) / std::max (1.0e-9, level);
-        const Verdict v = ! hasAudioOut ? Info : std::abs (dc) > 0.01 || (rel > 0.1 && std::abs (dc) > 0.001) ? Fail : std::abs (dc) > 0.001 ? Warn : Pass;
-        rep.add (G1, "DC offset", fmt ("%.5f", dc), v, v == Pass || v == Info ? "" : "Audio outputs should sit around zero: remove the offset or keep the native DC blocker on (@dc on / no SG_DC_OFF).");
+        double dc = 0, dcRight = 0, wsum = 0;                                // window-weighted mean: no error from partial cycles
+        for (int i = 0; i < N; ++i) { const double w = bh (i, N); dc += w * mainL[mainL.size() - (size_t) N + (size_t) i]; dcRight += w * mainR[mainR.size() - (size_t) N + (size_t) i]; wsum += w; }
+        const auto checkDC = [&](const char* channel, double sum, const std::vector<float>& audio) {
+            double offset = sum / wsum;
+            if (std::abs(offset) < 5.e-6) offset = 0;
+            const double level = rms(audio,8192,audio.size());
+            const double rel = std::abs(offset) / std::max(1.e-9,level);
+            const Verdict v = std::abs(offset) > .01 || (rel > .1 && std::abs(offset) > .001)
+                ? Fail : std::abs(offset) > .001 ? Warn : Pass;
+            rep.add(G1, channel, fmt("%.5f",offset),v,v==Pass ? "" :
+                "Raw node output. Confirm persistent DC on a longer render and check the graph DC blocker.");
+        };
+        checkDC("DC offset L",dc,mainL);
+        checkDC("DC offset R",dcRight,mainR);
     }
     {
         const Verdict v = pk > 1.0f ? Warn : pk < 1.0e-5f ? Warn : Pass;
@@ -615,9 +701,24 @@ inline Report run (const Factory& make, const Options& opt = {})
             const double cohAvg = cohN ? coh / cohN : 0;
             rep.add (G2, "Linearity (coherence)", fmt ("%.3f", cohAvg), Info,
                      cohAvg < 0.9 ? "Low coherence = the module is non-linear or changes over time (distortion, modulation, dynamics) - the response curve is an average." : "");
-            const bool latOk = std::abs ((float) pkI - decl) <= 1.5f || pkV < 1.0e-4f;
-            rep.add (G2, "Latency", fmt2 ("%.0f samples (reported %.0f)", pkI, decl), pkI == 0 ? Pass : latOk ? Pass : Warn,
-                     latOk ? "" : "The output is delayed but the module does not report it - report it (latencySamples) so the host can compensate.");
+            // The strongest response of a causal filter may follow the onset.
+            // Retain the peak for phase plots. Resolve discrepancies by impulse.
+            int onset = pkI;
+            bool valid = pkV >= 1.e-4f;
+            if (pkI != 0 || decl != 0 || !valid) {
+                Rig impulse(make(), sr), baseline(make(),sr);
+                impulse.render(F, [](int64_t sample){ return sample==0 ? .5f : 0.f; });
+                baseline.render(F, {});
+                onset=0;
+                while (onset<F && std::abs(impulse.L[(size_t)onset]-baseline.L[(size_t)onset])<1.e-6f) ++onset;
+                valid=onset<F;
+            }
+            rep.latency=valid ? (float)onset : decl;
+            const bool latOk=std::abs((float)onset-decl)<=1.5f || (decl>0 && std::abs((float)pkI-decl)<=1.5f);
+            rep.add(G2,"Latency",valid ? fmt2("onset %.0f samples (reported %.0f)",onset,decl)
+                    + "; response peak " + std::to_string(pkI) : std::string("No measurable impulse onset"),
+                    !valid ? Info : latOk ? Pass : Warn,
+                    !valid || latOk ? "" : "Inspect intentional delay and reported processing latency separately.");
         }
         // THD at -12 dBFS and 0 dBFS, 1 kHz (bin centred), harmonic spectrum
         for (int pass = 0; pass < 2; ++pass)
@@ -656,8 +757,8 @@ inline Report run (const Factory& make, const Options& opt = {})
                 const double a = dbp (H.rest / H.h[1]);
                 rep.aliasDb = (float) a;
                 const Verdict v = a > -40 ? Fail : a > -70 ? Warn : Pass;
-                rep.add (G3, "Aliasing (7 kHz, 0 dBFS)", fmt ("%.1f dB below the tone", -a), v,
-                         v == Pass ? "" : "Distortion creates harmonics above Nyquist that fold back as inharmonic tones. Use smoother curves (tanh / softclip instead of hardclip), lower the drive at high frequencies, or oversample the non-linear part (C++: run it at 2x / 4x with a half-band filter).");
+                rep.add (G3, "Non-harmonic residual (7 kHz, 0 dBFS)", fmt ("%.1f dB below the tone", -a), v,
+                         v == Pass ? "" : "Check noise, modulation and tuning first. Compare with a higher sample rate to identify possible aliasing.");
             }
         }
         // self noise with silent input
@@ -672,6 +773,9 @@ inline Report run (const Factory& make, const Options& opt = {})
     // ---------------------------------------------------------------- generators
     else
     {
+        if (!pitched) {
+            rep.add(G2,"Pitch applicability","No pitch port: fixed-note spectral tests not applicable",Info);
+        } else {
         // pitch accuracy at A4
         {
             Rig r (make(), sr);
@@ -711,12 +815,12 @@ inline Report run (const Factory& make, const Options& opt = {})
             if (H.total < 1.0e-12) continue;
             if (pass == 0)
             {
-                if (H.harm < 0.5 * H.total) { rep.add (G3, "Aliasing (C7, 2093 Hz)", "not a harmonic tone - skipped", Info); continue; }
+                if (H.harm < 0.5 * H.total) { rep.add (G3, "Non-harmonic residual (C7, 2093 Hz)", "not a harmonic tone - skipped", Info); continue; }
                 const double a = dbp (H.rest / std::max (1.0e-30, H.harm));
                 rep.aliasDb = (float) a;
                 const Verdict v = a > -30 ? Fail : a > -60 ? Warn : Pass;
-                rep.add (G3, "Aliasing (C7, 2093 Hz)", fmt ("%.1f dB below the tone", -a), v,
-                         v == Pass ? "" : "Naive saw / square waves alias at high notes. Use band-limited waves: subtract a polyBLEP at each jump (dt = freq / srate; near the wrap: t = phase / dt, y -= t + t - t * t - 1), use sin / tri which alias far less, or a wavetable.");
+                rep.add (G3, "Non-harmonic residual (C7, 2093 Hz)", fmt ("%.1f dB below the tone", -a), v,
+                         v == Pass ? "" : "Check noise, modulation and tuning first. Compare with a higher sample rate to identify possible aliasing.");
             }
             else
             {
@@ -728,6 +832,7 @@ inline Report run (const Factory& make, const Options& opt = {})
                 rep.thd = (float) (std::sqrt (hs / std::max (1.0e-30, H.h[1])) * 100.0);
                 rep.add (G2, "Harmonics (C3)", fmt ("H2..H12 = %.1f %% of H1", rep.thd), Info);
             }
+        }
         }
         // click at note start + release tail
         {
@@ -753,7 +858,9 @@ inline Report run (const Factory& make, const Options& opt = {})
         }
     }
 
+    }
     // ---------------------------------------------------------------- denormals (both kinds)
+    if (!opt.correctnessOnly)
     {
         Rig a (make(), sr), b (make(), sr);
         if (rep.generator) { a.noteOn (60); b.noteOn (60); }
@@ -768,32 +875,52 @@ inline Report run (const Factory& make, const Options& opt = {})
         rep.add (G4, "Denormals (decaying tails)", fmt ("%.1fx the normal cost", ratio), ratio > 3.0 ? Warn : Pass,
                  ratio > 3.0 ? "Feedback paths get slow when signals decay to tiny numbers. Add a tiny offset (1e-20) or flush values below 1e-15 to zero." : "");
     }
-    // ---------------------------------------------------------------- zipper test: every continuous knob jumps 25 % -> 75 %
+    if (!opt.timingOnly && hasAudioOut)
+    // Compare matched renders: unchanged reference, shared ramp, immediate step.
     {
-        int tested = 0;
-        std::string bad;
-        for (int pi = 0; pi < probe->numParams() && tested < (opt.quick ? 4 : 10); ++pi)
-        {
-            const auto& ps = probe->spec.params[(size_t) pi];
-            if (ps.isChoice() || ps.isInt || ps.maxV <= ps.minV) continue;
+        int tested=0, suspicious=0, unverified=0, mismatches=0;
+        const int duration=std::max(1,int(std::round(sr*ParameterRamp::milliseconds*.001)));
+        const int jumpAt=64*std::max(1,int(std::ceil(sr*.2/64)));
+        const int tail=std::max(256, duration*4);
+        for(int pi=0;pi<probe->numParams();++pi) {
+            const auto& ps=probe->spec.params[(size_t)pi];
+            if(ps.isChoice() || ps.isInt || ps.maxV<=ps.minV) continue;
+            if(opt.quick && tested>=4) break;
             ++tested;
-            Rig r (make(), sr);
-            if (rep.generator) r.noteOn (60);
-            const auto src = rep.generator ? std::function<float (int64_t)> {} : sine (binF (220.0), 0.5f);
-            r.n->setParam (pi, ps.minV + 0.25f * (ps.maxV - ps.minV)); r.n->snapSmoothing();
-            const int jumpAt = 9600;
-            r.render (19200, src, [&] (int64_t t) { if (t == jumpAt) r.n->setParam (pi, ps.minV + 0.75f * (ps.maxV - ps.minV)); });
-            const double base = std::max (click (r.L, 4800, (size_t) jumpAt - 64), 1.0e-6);
-            const double at = click (r.L, (size_t) jumpAt, (size_t) jumpAt + 64);
-            if (at > 8.0 * base && at > 0.05) bad += (bad.empty() ? "" : ", ") + ps.name;
+            for(int direction=0;direction<2;++direction) {
+                const float from=ps.fromNorm(direction?.75f:.25f), to=ps.fromNorm(direction?.25f:.75f);
+                const auto src=rep.generator ? std::function<float(int64_t)>{} : sine(binF(220.0),.5f);
+                Rig ref(make(),sr), on(make(),sr), off(make(),sr);
+                for(auto* r:{&ref,&on,&off}) {
+                    r->n->setParam(pi,from); r->n->snapSmoothing();
+                    if(rep.generator) r->noteOn(60);
+                }
+                on.rampProbeParam=pi; on.rampFrom=from; on.rampTo=to;
+                on.rampOff=ps.localSmoothing;
+                off.rampProbeParam=pi; off.rampFrom=from; off.rampTo=to; off.rampOff=true;
+                ref.render(jumpAt+tail,src);
+                on.render(jumpAt+tail,src,[&](int64_t t){if(t==jumpAt){on.rampJump=t;on.n->setParam(pi,to);}});
+                off.render(jumpAt+tail,src,[&](int64_t t){if(t==jumpAt){off.rampJump=t;off.n->setParam(pi,to);off.n->snapSmoothing();}});
+                const auto measureClick=[&](const Rig& r){return std::max(click(r.L,jumpAt,jumpAt+tail),click(r.R,jumpAt,jumpAt+tail));};
+                const double base=std::max({1e-6,measureClick(ref),click(on.L,std::max(0,jumpAt-tail/2),jumpAt),click(on.R,std::max(0,jumpAt-tail/2),jumpAt)});
+                const double a=measureClick(on), b=measureClick(off);
+                const bool verified=on.rampSamplesChecked>=duration && off.rampSamplesChecked>=duration && !on.rampMismatch && !off.rampMismatch;
+                const bool path=ps.localSmoothing || ((on.reads.smooth>0 || on.rampPortFed) && on.reads.raw==0);
+                const bool suspect=a>8*base && a>.05;
+                if(!verified) ++mismatches;
+                if(!path) ++unverified;
+                if(suspect) ++suspicious;
+                const std::string evidence=std::string(direction?"75->25%":"25->75%")+"; ramp="+std::to_string(duration)+" samples; checked="+std::to_string(on.rampSamplesChecked)+"; mismatch="+std::to_string(on.rampMismatch+off.rampMismatch)+"; raw reads="+std::to_string(on.reads.raw)+"; smooth reads="+std::to_string(on.reads.smooth)+"; port fed="+(on.rampPortFed?"yes":"no")+"; local="+(ps.localSmoothing?"yes":"no")+fmt("; reference=%.6g",base)+fmt("; ON=%.6g",a)+fmt("; OFF=%.6g",b);
+                rep.add(G4,"Anti-Zipper / "+ps.name,evidence,!verified?Warn:(!path||suspect)?Warn:Info,
+                    !verified?"Ramp verification failed: inspect QA fixture, not module DSP.":!path?"Parameter consumption not verified; raw reads may bypass global smoothing.":suspect?"Review transient against reference and immediate step; not proof of a DSP defect.":"Ramp buffer verified; audible parameter response is not proven.");
+            }
         }
-        if (tested == 0) rep.add (G4, "Knob changes (zipper)", "no continuous knobs", Info);
-        else rep.add (G4, "Knob changes (zipper)", bad.empty() ? "smooth" : "clicks: " + bad, bad.empty() ? Pass : Warn,
-                      bad.empty() ? "" : "Jumping these knobs clicks. Smooth them per sample with a one-pole: Script  k += (Knob - k) * 0.002;  then use k.  C++: v.k += (p.Knob - v.k) * 0.002f;");
+        rep.add(G4,"Knob changes (zipper)",std::to_string(tested)+" knobs; "+std::to_string(suspicious)+" suspect transitions; "+std::to_string(unverified)+" unverified paths; "+std::to_string(mismatches)+" ramp verification errors",(suspicious||unverified||mismatches)?Warn:Info);
     }
     // ---------------------------------------------------------------- v50 analyzer sweeps + code checks (full bench only)
-    if (! opt.quick) doctor (rep, make, sr, rep.generator);
+    if (hasAudioOut && (!rep.generator || pitched) && !opt.timingOnly && ! opt.quick) doctor (rep, make, sr, rep.generator);
     // ---------------------------------------------------------------- CPU
+    if (!opt.correctnessOnly)
     {
         const double pct = rep.nsPerSample * sr / 1.0e7;      // stereo, % of one core per voice
         rep.add (G4, "CPU", fmt2 ("%.0f ns / sample = %.2f %% of a core per voice", rep.nsPerSample, pct), pct > 5.0 ? Warn : Pass,
@@ -802,20 +929,47 @@ inline Report run (const Factory& make, const Options& opt = {})
     if (opt.qa && ! opt.quick)
     {
         for (float rate : {44100.f, 48000.f, 96000.f, 192000.f})
+        {
+            // Fixed stimulus shared across module tests on this worker thread.
+            static thread_local std::map<int, std::vector<float>> tones;
+            auto& stimulus = tones[(int)rate];
+            if (stimulus.empty()) {
+                stimulus.resize(2048 * (256 + 8));
+                for (size_t t = 0; t < stimulus.size(); ++t)
+                    stimulus[t] = 0.5f * (float)std::sin(6.283185307179586 * 997.0 * (double)t / rate);
+            }
             for (int block : {16, 64, 256, 1024, 2048})
             {
                 Rig rig (make(), rate, block);
                 if (rep.generator) rig.noteOn (60);
+                rig.capture = false;
                 rig.render (block * 8, {});
-                rig.measure = true; rig.blockUs.reserve (256);
-                rig.render (block * 256, [rate] (int64_t t) { return 0.5f * (float) std::sin (6.283185307179586 * 997.0 * t / rate); });
+                rig.matrixTone = &stimulus;
+                rig.scanOnly = opt.correctnessOnly;
+                rig.measure = !rig.scanOnly;
+                if (rig.measure) rig.blockUs.reserve (256);
+                const int initial = opt.adaptiveQA ? std::clamp(32768 / block, 16, 256) : 256;
+                const double budget = 1e6 * block / rate;
+                rig.render(block * initial, {});
+                // Continue on the same timeline; retain every invalid sample and deadline miss.
+                const bool extend = initial < 256 && (rig.invalid != 0 ||
+                    std::any_of(rig.blockUs.begin(), rig.blockUs.end(),
+                                [budget](double us) { return us >= 0.8 * budget; }));
+                if (extend) rig.render(block * (256 - initial), {});
+                const auto countText = std::to_string(extend ? 256 : initial)
+                    + (extend ? " blocks (extended); " : " blocks; ");
+                if (opt.correctnessOnly) {
+                    rep.add ("Silent QA", std::to_string ((int)rate) + " Hz / " + std::to_string (block),
+                             countText + "nonfinite " + std::to_string (rig.invalid), rig.invalid ? Fail : Pass);
+                    continue;
+                }
                 auto& times = rig.blockUs;
                 std::sort (times.begin(), times.end());
-                const double budget = 1e6 * block / rate;
                 const auto misses = std::count_if (times.begin(), times.end(), [budget](double v){return v > budget;});
                 const auto label = std::to_string ((int)rate) + " Hz / " + std::to_string (block);
-                rep.add ("Silent QA", label, fmt2 ("P99 %.2f us / peak %.2f us", times[253], times.back()) + "; deadline misses " + std::to_string (misses) + "; nonfinite " + std::to_string (rig.invalid), rig.invalid ? Fail : misses ? Warn : Pass);
+                rep.add ("Silent QA", label, countText + (times.size() >= 100 ? fmt2 ("P99 %.2f us / peak %.2f us", times[(99 * times.size() - 1) / 100], times.back()) : fmt("peak %.2f us", times.back())) + "; deadline misses " + std::to_string (misses) + "; nonfinite " + std::to_string (rig.invalid), rig.invalid ? Fail : misses ? Warn : Pass);
             }
+        }
     }
     lint (rep, opt.source, opt.cppSource);
     char h[160];

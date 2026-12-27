@@ -509,6 +509,8 @@ void Engine::prepare (double sampleRate, int maxHostBlock)
     gi.sampleRate = sr;
     for (auto& v : voices) { v.active = v.gate = false; }
     noteStack.clear();
+    stats.heldVoices.store (0, std::memory_order_relaxed);
+    stats.activeVoices.store (0, std::memory_order_relaxed);
 }
 
 void Engine::collectGarbage()
@@ -576,7 +578,7 @@ CompileReport Engine::rebuildFlat (Patch& patch)
     setVoices.store (std::clamp (patch.settings.voices, 1, kMaxVoices));
     setMode.store ((int) patch.settings.mode);
     setBlock.store (std::clamp (patch.settings.blockSize, 8, kMaxBlock));
-    setGlide.store (std::clamp (patch.settings.glideMs, 0.0f, 35.0f));      // v29.24: global glide max 35 ms (older patches clamp)
+    setGlide.store (boundedGlideMs (patch.settings.glideMs));      // v29.24: global glide max 35 ms (older patches clamp)
     setGlideMode.store (patch.settings.glideMode); setGlideType.store (patch.settings.glideType);
     setBend.store (patch.settings.bendRange);
     {
@@ -641,7 +643,7 @@ CompileReport Engine::rebuildFlat (Patch& patch)
     // 3. liveness (dead module elimination)
     std::vector<std::vector<int>> inEdges ((size_t) N), outEdges ((size_t) N);
     for (int e = 0; e < (int) edges.size(); ++e) { inEdges[(size_t) edges[(size_t) e].d].push_back (e); outEdges[(size_t) edges[(size_t) e].s].push_back (e); }
-    std::vector<char> live ((size_t) N, 0);
+    std::vector<char> live ((size_t) N, char{0});
     {
         std::vector<int> stack;
         for (int i = 0; i < N; ++i)
@@ -663,7 +665,7 @@ CompileReport Engine::rebuildFlat (Patch& patch)
     // 4. cycle breaking (DFS back edges -> one-block feedback)
     auto isDep = [&] (const E& e) { return ! e.delayed && ! patch.nodes[(size_t) e.d].node->spec.breaksCycle; };
     {
-        std::vector<char> color ((size_t) N, 0);
+        std::vector<char> color ((size_t) N, char{0});
         for (int root = 0; root < N; ++root)
         {
             if (! live[(size_t) root] || color[(size_t) root]) continue;
@@ -722,7 +724,7 @@ CompileReport Engine::rebuildFlat (Patch& patch)
     //     global and whose consumers are all global, are computed once instead of per voice.
     int hoisted = 0;
     {
-        std::vector<char> inv ((size_t) N, 0);
+        std::vector<char> inv ((size_t) N, char{0});
         for (int u : topo)
         {
             auto& pn = patch.nodes[(size_t) u];
@@ -833,7 +835,7 @@ CompileReport Engine::rebuildFlat (Patch& patch)
     if (patch.settings.feedbackMode == 0)
     {
         std::vector<int> index ((size_t) N, -1), low ((size_t) N, 0), stk;
-        std::vector<char> onStk ((size_t) N, 0);
+        std::vector<char> onStk ((size_t) N, char{0});
         int counter = 0;
         struct Fr { int u; size_t k; };
         for (int root = 0; root < N; ++root)
@@ -897,7 +899,7 @@ CompileReport Engine::rebuildFlat (Patch& patch)
             bool changed = false;
             for (int r = 0; r < (int) regionFactor.size(); ++r)
             {
-                std::vector<char> desc ((size_t) N, 0), anc ((size_t) N, 0);
+                std::vector<char> desc ((size_t) N, char{0}), anc ((size_t) N, char{0});
                 std::vector<int> st;
                 for (int i = 0; i < N; ++i) if (regionOf[(size_t) i] == r) st.push_back (i);
                 auto walk = [&] (std::vector<char>& mark, bool forward)
@@ -1198,7 +1200,7 @@ CompileReport Engine::rebuildFlat (Patch& patch)
         U.lead = U.members.empty() ? -1 : U.members[0];
         if (d.region)
         {
-            std::vector<char> seenLoop (udefs.size(), 0);
+            std::vector<char> seenLoop (udefs.size(), char{0});
             for (int m : d.members)
             {
                 const int lu = loopOf[(size_t) m] >= 0 ? loopUnit[(size_t) loopOf[(size_t) m]] : -1;
@@ -1623,7 +1625,9 @@ void Engine::fillInputs (Program& prog, Program::CN& c, int v, int n) noexcept
             }
             else if (in.param >= 0 && in.mode == InMode::Add) { a = c.node->smoothStart (in.param); b = c.node->smoothEnd (in.param); }
 
-            if (a == b) std::fill (d, d + n, a);
+            const bool rampBase = in.param >= 0 && ((in.srcs.empty() || in.keepDef) ? in.def == DefSrc::Constant : in.mode == InMode::Add);
+            if (rampBase) c.node->fillSmoothSamples(in.param,d,n,1);
+            else if (a == b) std::fill (d, d + n, a);
             else { const float inc = (b - a) / (float) n; float x = a + inc; for (int i = 0; i < n; ++i, x += inc) d[i] = x; }
             if (in.srcs.empty() && in.def == DefSrc::NoteGate && vi.retrig) d[0] = 0.0f;
 
@@ -1658,6 +1662,7 @@ void Engine::fillInputs (Program& prog, Program::CN& c, int v, int n) noexcept
                 float base = a0 + inc;
                 for (int i = 0; i < n; ++i, base += inc)
                 {
+                    if (add && rampBase) base = c.node->smoothSample(in.param,i+1,n);
                     const float off = d[i] - (add ? base : 0.0f);
                     d[i] = ps.fromNorm (ps.toNorm (base) + off);
                 }
@@ -2415,7 +2420,7 @@ void Engine::process (float* const* out, int numOut, const float* const* in, int
     numHostOut = 0;
     Program* prog = program.acquire();
     for (int ch = 0; ch < numOut; ++ch) std::fill (out[ch], out[ch] + n, 0.0f);
-    if (prog == nullptr || n <= 0) { haveOutput = false; swapRemaining = 0; return; }
+    if (prog == nullptr || n <= 0) { haveOutput = false; swapRemaining = 0; stats.heldVoices.store (0, std::memory_order_relaxed); return; }
 
     if (wasAudioVoices != prog->audioVoices)
     {
@@ -2578,6 +2583,10 @@ void Engine::process (float* const* out, int numOut, const float* const* in, int
     const float peakCandidate = load > peak ? (load > peak * 1.12f ? load : peak * 0.9f + load * 0.1f) : peak * 0.995f;
     stats.cpuPeak.store (peakCandidate, std::memory_order_relaxed);
     stats.activeVoices.store ((int) activeList.size());
+    int heldCount = 0;
+    for (const auto& voice : voices)
+        if (voice.active && voice.gate && ! voice.sustained) ++heldCount;
+    stats.heldVoices.store (heldCount, std::memory_order_relaxed);
     if (setGuard.load())
     {
         if (avg > 0.85f && guardCooldown <= 0) { guardLimit = std::max (1, (int) activeList.size() - 1); guardCooldown = (int) (sr / n * 0.25); }
@@ -2691,7 +2700,7 @@ Patch Patch::spectralSubPatch (int gid) const
     sub.settings.mpe = false; sub.settings.cpuGuard = false; sub.settings.feedbackMode = 0;
     sub.name = name + " (spectral)"; sub.nextId = nextId;
     const auto ids = descendants (gid);
-    std::vector<char> in ((size_t) nextId + 1, 0);
+    std::vector<char> in ((size_t) nextId + 1, char{0});
     for (int id : ids) if (id >= 0 && id <= nextId) in[(size_t) id] = 1;
     for (int id : ids)
         if (const auto* n = find (id))

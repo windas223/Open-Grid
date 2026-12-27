@@ -2,6 +2,7 @@
 //  Spectra Grid - plugin project exporter
 // =============================================================================
 #include "Exporter.h"
+#include "ProductLayout.h"
 #include "../Core/SGCppNode.h"
 #include <set>
 #include <cstdio>
@@ -22,6 +23,17 @@ static juce::String sanitize (juce::String n)
 {
     n = n.retainCharacters ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_ ").trim().replaceCharacter (' ', '_');
     return n.isEmpty() ? juce::String ("GridPlugin") : n;
+}
+
+// The product uses its own editor. SGEngine, SGModulesSpectral and HostedPlugin
+// already include the implementation files in the second row.
+static const juce::StringArray& skippedProductUnits()
+{
+    static const juce::StringArray names {
+        "PluginEditor", "BuildPanel", "CodeEditorPanel", "DebugPanel", "GridCanvas", "Inspector", "ModuleStructureQA",
+        "SGModulesV27", "SGModulesV33", "SGModulesV44", "SGModulesMatrix10", "SGModulesGraph", "SGMorphEngine", "ClapHost"
+    };
+    return names;
 }
 
 juce::String Exporter::makeJucer (const ExportOptions& o, const juce::StringArray& relFiles, const juce::String& resourceFile)
@@ -55,7 +67,7 @@ juce::String Exporter::makeJucer (const ExportOptions& o, const juce::StringArra
     root.setAttribute ("pluginCharacteristicsValue", chars);
     root.setAttribute ("pluginVST3Category", o.noteFx ? "Instrument,Generator" : o.isSynth ? "Instrument,Synth" : "Fx");
     root.setAttribute ("cppLanguageStandard", "20");
-    root.setAttribute ("defines", "SG_EMBEDDED_PATCH=1");
+    root.setAttribute ("defines", o.vulkanFFT ? "SG_EMBEDDED_PATCH=1 SG_VULKAN_FFT=1" : "SG_EMBEDDED_PATCH=1");
 
     auto* main = root.createNewChildElement ("MAINGROUP");
     main->setAttribute ("id", randomId());
@@ -74,7 +86,8 @@ juce::String Exporter::makeJucer (const ExportOptions& o, const juce::StringArra
         auto* fe = grp->createNewChildElement ("FILE");
         fe->setAttribute ("id", randomId());
         fe->setAttribute ("name", f.fromLastOccurrenceOf ("/", false, false));
-        fe->setAttribute ("compile", f.endsWith (".cpp") ? "1" : "0");
+        const auto stem = f.fromLastOccurrenceOf ("/", false, false).upToLastOccurrenceOf (".", false, false);
+        fe->setAttribute ("compile", f.endsWith (".cpp") && ! skippedProductUnits().contains (stem) ? "1" : "0");
         fe->setAttribute ("resource", "0");
         fe->setAttribute ("file", f);
     }
@@ -102,6 +115,7 @@ juce::String Exporter::makeJucer (const ExportOptions& o, const juce::StringArra
     auto* ex = root.createNewChildElement ("EXPORTFORMATS");
     auto* vs = ex->createNewChildElement ("VS2026");
     vs->setAttribute ("targetFolder", "Builds/VisualStudio2026");
+    vs->setAttribute ("extraCompilerFlags", "/bigobj");
     auto* cfgs = vs->createNewChildElement ("CONFIGURATIONS");
     for (bool dbg : { true, false })
     {
@@ -163,6 +177,8 @@ juce::String Exporter::makeCMake (const ExportOptions& o, const juce::String& re
       << "  message(FATAL_ERROR \"JUCE not found at '${SG_JUCE_DIR}'. Pass -DSG_JUCE_DIR=<path to JUCE>.\")\nendif()\n"
       << "add_subdirectory(\"${SG_JUCE_DIR}\" \"${CMAKE_BINARY_DIR}/JUCE\")\n\n"
       << "juce_add_plugin(" << t << "\n"
+      << "    ICON_BIG Resources/Icon/ProductIcon.png\n"
+      << "    ICON_SMALL Resources/Icon/ProductIcon.png\n"
       << "    COMPANY_NAME " << q (o.company) << "\n"
       << "    PRODUCT_NAME " << q (o.name) << "\n"
       << "    VERSION " << o.version << "\n"
@@ -177,11 +193,13 @@ juce::String Exporter::makeCMake (const ExportOptions& o, const juce::String& re
       << "    COPY_PLUGIN_AFTER_BUILD FALSE)\n\n"
       << "juce_generate_juce_header(" << t << ")\n"
       << "file(GLOB SG_SOURCES CONFIGURE_DEPENDS Source/Core/*.cpp Source/Plugin/*.cpp Source/UI/*.cpp)\n"
+      << "list(FILTER SG_SOURCES EXCLUDE REGEX \"/(" << skippedProductUnits().joinIntoString ("|") << ")[.]cpp$\")\n"
       << "target_sources(" << t << " PRIVATE ${SG_SOURCES})\n"
       << "target_include_directories(" << t << " PRIVATE Source)\n"
       << "juce_add_binary_data(" << t << "_Data SOURCES " << resourceFile << ")\n\n"
       << "target_compile_definitions(" << t << " PUBLIC\n"
       << "    SG_EMBEDDED_PATCH=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0\n"
+      << "    SG_VULKAN_FFT=" << (o.vulkanFFT ? "1" : "0") << "\n"
       << "    JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1\n"
       << "    ${SG_EXTRA_DEFINITIONS})\n"
       << "if(UNIX AND NOT APPLE)\n"
@@ -203,11 +221,10 @@ juce::String Exporter::makeCMake (const ExportOptions& o, const juce::String& re
     const juce::String features = o.noteFx ? "note-effect" : o.isSynth ? "instrument synthesizer" : "audio-effect";
     s << "\n# CLAP plugin (clap-juce-extensions, MIT): builds the target " << t << "_CLAP\n"
       << "option(SG_CLAP \"Also build a CLAP plugin\" " << (o.clap ? "ON" : "OFF") << ")\n"
-      << "set(SG_CLAP_EXTENSIONS " << q (o.clapExtDir.getFullPathName()) << " CACHE PATH \"clap-juce-extensions folder (Open Grid: Options > Free C++ compiler > CLAP SDK)\")\n"
+      << "set(SG_CLAP_EXTENSIONS " << q (o.clapExtDir.getFullPathName()) << " CACHE PATH \"clap-juce-extensions folder\")\n"
       << "if(SG_CLAP)\n"
       << "  if(NOT EXISTS \"${SG_CLAP_EXTENSIONS}/CMakeLists.txt\")\n"
-      << "    message(FATAL_ERROR \"SG_CLAP is ON but clap-juce-extensions was not found at '${SG_CLAP_EXTENSIONS}'. Install the CLAP SDK in Open Grid \"\n"
-      << "                        \"(Options > Free C++ compiler) or pass -DSG_CLAP_EXTENSIONS=<path>.\")\n"
+      << "    message(FATAL_ERROR \"CLAP SDK missing. Build with CLAP selected in Open Grid to download it automatically, or pass -DSG_CLAP_EXTENSIONS=<path>.\")\n"
       << "  endif()\n"
       << "  add_subdirectory(\"${SG_CLAP_EXTENSIONS}\" \"${CMAKE_BINARY_DIR}/clap-juce-extensions\" EXCLUDE_FROM_ALL)\n"
       << "  clap_juce_extensions_plugin(TARGET " << t << "\n"
@@ -221,6 +238,19 @@ juce::String Exporter::writeProject (const ExportOptions& o, const juce::File& s
                                      const juce::String& patchXml, juce::File& outJucer)
 {
     if (! isSourceRoot (sourceRoot)) return "The selected folder is not an Open Grid source project (Source/Core/SGEngine.h not found).";
+    // A remembered SDK/source directory can point at an earlier release.
+    // Refuse to build a mismatched renderer instead of silently publishing it.
+    if (! sourceRoot.getChildFile ("Source/UI/ProductLayout.h").loadFileAsString()
+               .contains (productlayout::rendererRevision))
+        return "The selected source folder contains an older product renderer. Select the updated Open Grid Sources folder.";
+    if (! sourceRoot.getChildFile ("Source/Core/SGParameterRamp.h").loadFileAsString().contains ("milliseconds = 1.5")
+        || ! sourceRoot.getChildFile ("Source/Core/SGNode.h").loadFileAsString().contains ("advanceParameterRamps")
+        || ! sourceRoot.getChildFile ("Source/Core/SGRampSimd.h").existsAsFile()
+        || ! sourceRoot.getChildFile ("Source/Core/SGNode.h").loadFileAsString().contains ("bypassGlobalSmoothing"))
+        return "The selected source folder lacks the R32 parameter ramp. Select updated Open Grid Sources.";
+    auto product = juce::parseXML (patchXml);
+    if (! product || ! product->hasTagName ("SpectraGridPatch"))
+        return "Invalid product graph snapshot.";
     const auto name = sanitize (o.name);
     auto dest = destParent.getChildFile (name);
     if (dest.exists() && ! dest.isDirectory()) return "Destination exists and is not a folder.";
@@ -241,13 +271,32 @@ juce::String Exporter::writeProject (const ExportOptions& o, const juce::File& s
     }
 
     juce::StringArray rel;
+    // PluginEditor.cpp includes this asset relative to Source/Plugin.
+    {
+        const juce::String iconPath = "Resources/Icon/OpenGridSmallPng.inc";
+        const auto icon = sourceRoot.getChildFile (iconPath);
+        const auto target = dest.getChildFile (iconPath);
+        if (! icon.existsAsFile()) return "Missing source file: " + icon.getFullPathName();
+        if (! (target.existsAsFile() && target.hasIdenticalContentTo (icon))
+            && (! target.getParentDirectory().createDirectory() || ! icon.copyFileTo (target)))
+            return "Copy failed: " + icon.getFullPathName();
+    }
+    {
+        const auto icon = sourceRoot.getChildFile ("Resources/Icon/open_grid_icon_256.png");
+        const auto target = dest.getChildFile ("Resources/Icon/ProductIcon.png");
+        if (! icon.existsAsFile()) return "Missing default product icon: " + icon.getFullPathName();
+        if (! (target.existsAsFile() && target.hasIdenticalContentTo (icon)) && ! icon.copyFileTo (target))
+            return "Could not copy product icon";
+    }
     for (auto sub : { "Source/Core", "Source/Plugin", "Source/UI" })
     {
         auto srcDir = sourceRoot.getChildFile (sub);
         auto dstDir = dest.getChildFile (sub);
         dstDir.createDirectory();
-        for (auto& f : srcDir.findChildFiles (juce::File::findFiles, false, "*.h;*.cpp"))
+        for (auto& f : srcDir.findChildFiles (juce::File::findFiles, false, "*.h;*.cpp;*.inc"))
         {
+            // Export public include fragments, never local training overrides.
+            if (f.getFileName().endsWithIgnoreCase (".private.inc")) continue;
             const auto target = dstDir.getChildFile (f.getFileName());
             // unchanged files keep their timestamps so rebuilds are incremental
             if (! (target.existsAsFile() && target.getSize() == f.getSize() && target.hasIdenticalContentTo (f)))
@@ -283,7 +332,8 @@ juce::String Exporter::writeProject (const ExportOptions& o, const juce::File& s
         if (auto xml = juce::parseXML (patchXml)) walk (*xml);
         gen << "namespace sg\n{\nvoid sgRegisterStaticCppModules()\n{\n" << regs.joinIntoString ("\n") << (regs.isEmpty() ? "" : "\n") << "}\n}\n";
         auto f = dest.getChildFile ("Source/Core/SGCppStatic.cpp");
-        if (! (f.existsAsFile() && f.loadFileAsString() == gen)) f.replaceWithText (gen);
+        if (! (f.existsAsFile() && f.loadFileAsString() == gen) && ! f.replaceWithText (gen))
+            return "Could not write generated C++ modules: " + f.getFullPathName();
     }
     rel.sort (true);
     const juce::String resource = "Resources/EmbeddedPatch.sgpatch";
@@ -293,7 +343,9 @@ juce::String Exporter::writeProject (const ExportOptions& o, const juce::File& s
         if (f.existsAsFile() && f.loadFileAsString() == text) return true;
         return f.replaceWithText (text);
     };
-    if (! writeIfChanged (dest.getChildFile (resource), patchXml)) return "Could not write the embedded patch.";
+    const auto embedded = dest.getChildFile (resource);
+    if (! writeIfChanged (embedded, patchXml) || embedded.loadFileAsString() != patchXml)
+        return "Could not verify the embedded product snapshot.";
 
     outJucer = dest.getChildFile (name + ".jucer");
     if (! writeIfChanged (outJucer, makeJucer (o, rel, resource))) return "Could not write " + outJucer.getFullPathName();
@@ -335,7 +387,7 @@ void Exporter::run (SpectraGridProcessor& proc, juce::Component* parent)
         opts->company = aw->getTextEditorContents ("company");
         opts->code = aw->getTextEditorContents ("code");
         opts->isSynth = aw->getComboBoxComponent ("type")->getSelectedItemIndex() == 0;
-        const auto patchXml = proc.patchToString();
+        const auto patchXml = proc.productPatchToString();
 
         auto chooseDest = [&proc, opts, patchXml] (juce::File srcRoot)
         {

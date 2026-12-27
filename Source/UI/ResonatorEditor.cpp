@@ -265,7 +265,8 @@ void ResonatorEditor::resized()
         modulePresetsButton.setBounds (t.removeFromRight (120).reduced (0, 8));
         t.removeFromRight (6);
         auditionButton.setBounds (t.removeFromRight (80).reduced (0, 8));
-        t.removeFromLeft (150);
+        if (t.getWidth() < 919) t = r.removeFromTop (46);
+        else t.removeFromLeft (150);
         presetBtn.setBounds (t.removeFromLeft (96).reduced (2, 8));
         t.removeFromLeft (6);
         freqBtn.setBounds (t.removeFromLeft (82).reduced (2, 8));
@@ -296,7 +297,7 @@ void ResonatorEditor::resized()
         (b == 0 ? viewA : viewB) = showView ? a.toFloat() : juce::Rectangle<float>();
         const int base = b == 0 ? kA : kB;
         std::vector<int> ps; for (int q = 0; q < kBodyParams; ++q) ps.push_back (base + q);
-        layoutRow (ps, row, std::max (52, row.getWidth() / kBodyParams));
+        layoutRow (ps, row, row.getWidth() / kBodyParams);
     };
     if (maximized >= 0)
     {
@@ -678,9 +679,16 @@ void ResonatorEditor::showPresetMenu()
 {
     juce::PopupMenu m, fac, user, del;
     const auto& all = factoryPresets();
-    for (int i = 0; i < (int) all.size(); ++i) fac.addItem (100 + i, all[(size_t) i].name, true, currentPreset == all[(size_t) i].name);
+    const auto hidden = hiddenfactory::load ("ResonatorPresets");    // v29.27: factory bodies can be deleted (hidden) too
+    for (int i = 0; i < (int) all.size(); ++i)
+        if (! hidden.contains (juce::String (all[(size_t) i].name)))
+        {
+            fac.addItem (100 + i, all[(size_t) i].name, true, currentPreset == all[(size_t) i].name);
+            del.addItem (5000 + i, juce::String (all[(size_t) i].name) + "  (factory)");
+        }
     auto files = presetDir().findChildFiles (juce::File::findFiles, false, "*.sgreso");
     files.sort();
+    if (del.getNumItems() > 0 && ! files.isEmpty()) del.addSeparator();
     for (int i = 0; i < files.size(); ++i)
     {
         user.addItem (1000 + i, files[i].getFileNameWithoutExtension(), true, currentPreset == files[i].getFileNameWithoutExtension());
@@ -691,13 +699,16 @@ void ResonatorEditor::showPresetMenu()
     m.addSubMenu ("User", user, files.size() > 0);
     m.addSeparator();
     m.addItem (2, "Save as...");
-    m.addSubMenu ("Delete", del, files.size() > 0);
+    m.addSubMenu ("Delete", del, del.getNumItems() > 0);
+    if (! hidden.isEmpty()) m.addItem (4, "Restore factory presets (" + juce::String (hidden.size()) + " hidden)");
     m.addItem (3, "Show the preset folder");
     juce::Component::SafePointer<ResonatorEditor> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetBtn), [safe, files] (int r)
     {
         if (! safe || r <= 0) return;
-        if (r >= 100 && r < 1000) safe->applyFactory (r - 100);
+        if (r >= 5000) hiddenfactory::confirmHide (*safe.getComponent(), "ResonatorPresets", juce::StringArray (juce::String (factoryPresets()[(size_t) (r - 5000)].name)));
+        else if (r == 4) hiddenfactory::restore ("ResonatorPresets");
+        else if (r >= 100 && r < 1000) safe->applyFactory (r - 100);
         else if (r >= 1000 && r < 3000) safe->loadPreset (files[r - 1000]);
         else if (r >= 3000) trashUserPreset (*safe.getComponent(), files[r - 3000]);
         else if (r == 3) presetDir().revealToUser();

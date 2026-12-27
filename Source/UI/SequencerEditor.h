@@ -4,6 +4,7 @@
 // =============================================================================
 #pragma once
 #include "Theme.h"
+#include "ParamPanel.h"
 #include <set>
 #include "../Plugin/PluginProcessor.h"
 #include "../Core/SGSequencer.h"
@@ -142,16 +143,18 @@ private:
     SpectraGridProcessor& proc;
     int nodeId = -1;
     PianoRoll roll;
+    ParamPanel settingsPanel;
     StepLanes steps;
     juce::TextButton rollBtn { "Piano Roll" }, stepBtn { "Steps" }, drawBtn { "Draw" }, selBtn { "Select" },
                      genBtn { "Generate" }, toolBtn { "Tools" }, importBtn { "Import .mid" }, exportBtn { "Export .mid" },
-                     closeBtn { "Close" };
+                     closeBtn { "Close" }, settingsBtn { "Settings" };
     juce::ComboBox snapBox, lenBox, laneBox, playBox, outputBox, gridBox, scaleBox, rootBox;
     juce::Rectangle<int> dragArea;
     bool dragHot = false;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String title;
-    int lastPatternHash = 0;
+    uint64_t lastPatternRevision = 0;
+    std::weak_ptr<sg::Node> patternNode;
 };
 
 } // namespace sgui

@@ -2,6 +2,7 @@
 //  Spectra Grid - graphical module editors
 // =============================================================================
 #include "ModuleGraphs.h"
+#include "../Core/SGPanelFFT.h"
 #include "../Core/SGCore.h"
 #include "../Core/SGBeyondPhysics.h"
 #include "../Core/SGCurve.h"
@@ -116,7 +117,7 @@ std::vector<float> effectiveParams (const sg::Node& n)
         for (int vo = 0; vo < sg::kMaxVoices; ++vo)
         {
             const int st = n.voiceModStampOf (q, vo);
-            if (now - st <= 24 && st > bestStamp) { bestStamp = st; best = vo; }
+            if (st >= 0 && st <= now && now - st <= 24 && st > bestStamp) { bestStamp = st; best = vo; }
         }
         if (best < 0) continue;
         const auto& pp = n.spec.params[(size_t) ps.param];
@@ -162,7 +163,7 @@ uint64_t extraHash (const sg::Node& n)
 // offline render of a module (the exact DSP the user hears)
 uint64_t paramHash (const sg::Node& n, int salt)
 {
-    uint64_t h = 1469598103934665603ull ^ (uint64_t) salt;
+    uint64_t h = 1469598103934665603ull ^ (uint64_t) salt ^ std::hash<std::string>{} (n.spec.id);
     for (float v : effectiveParams (n))
     {
         uint32_t b; std::memcpy (&b, &v, 4);
@@ -261,7 +262,7 @@ const std::vector<float>& oscCycle (const sg::Node& n)
         const bool spectral = n.spec.id == "spectral_osc";
         const int cycle = spectral ? 4096 : 256;
         const float pitch = 69.0f + 12.0f * std::log2 (48000.0f / (440.0f * (float) cycle));
-        const auto y = renderOffline (n, spectral ? 2 * cycle : 8 * cycle, pitch, -1, [] (int) { return 0.0f; }, true);
+        const auto y = renderOffline (n, spectral ? 2 * cycle : 8 * cycle, pitch, -1, [] (int) { return 0.0f; }, spectral);
         if (spectral)
         {
             constexpr int points = 512;
@@ -304,7 +305,7 @@ const SpecEntry& harmonicSpectrum (const sg::Node& n)
 static float harmToX (float h, juce::Rectangle<float> r) { return r.getX() + r.getWidth() * std::log (juce::jlimit (1.0f, 1024.0f, h)) / std::log (1024.0f); }
 static float xToHarm (float x, juce::Rectangle<float> r) { return std::pow (1024.0f, juce::jlimit (0.0f, 1.0f, (x - r.getX()) / r.getWidth())); }
 
-const std::vector<float>& filterResponse (const sg::Node& n)
+const std::vector<float>& filterResponse (const sg::Node& n, sg::vulkan::PanelWorker* gpu)
 {
     auto& e = cache()[&n];
     const auto key = paramHash (n, 2);
@@ -317,9 +318,13 @@ const std::vector<float>& filterResponse (const sg::Node& n)
         {
             std::vector<std::complex<float>> f (N);
             for (int i = 0; i < N - 64; ++i) f[(size_t) i] = { y[(size_t) (i + 64)] * 4.0f, 0.0f };
-            sg::FFT::get (N).perform (f.data(), false);
+            using Status = sg::vulkan::PanelWorker::Status;
+            const auto state = gpu ? gpu->submit (&n, key, f) : Status::fallback;
+            if (state == Status::waiting && e.a.size() == N / 2) return e.a;
+            if (state == Status::fallback || state == Status::waiting) sg::FFT::get (N).perform (f.data(), false);
             e.a.resize (N / 2);
             for (int k = 0; k < N / 2; ++k) e.a[(size_t) k] = 20.0f * std::log10 (std::max (1.0e-6f, std::abs (f[(size_t) k])));
+            if (state == Status::previous || state == Status::waiting) { e.key = ~key; return e.a; }
         }
         else e.a.assign (N / 2, 0.0f);
         e.key = key;
@@ -493,7 +498,7 @@ static void handleDot (juce::Graphics& g, juce::Point<float> p, juce::Colour c, 
     g.setColour (c); g.drawEllipse (juce::Rectangle<float> (rr * 2.0f, rr * 2.0f).withCentre (p), 1.4f);
 }
 
-void draw (juce::Graphics& g, juce::Rectangle<float> r, const sg::Node& n, const GraphDef& d, juce::Colour c, int hot, float zoom)
+void draw (juce::Graphics& g, juce::Rectangle<float> r, const sg::Node& n, const GraphDef& d, juce::Colour c, int hot, float zoom, sg::vulkan::PanelWorker* gpu)
 {
     g.setColour (col::bg.withAlpha (0.9f));
     g.fillRoundedRectangle (r, 3.0f);
@@ -562,7 +567,7 @@ void draw (juce::Graphics& g, juce::Rectangle<float> r, const sg::Node& n, const
                 break;
             }
             const auto& y = oscCycle (n);
-            float pk = 0.05f; for (float v : y) pk = std::max (pk, std::abs (v));
+            float pk = 1.0f; for (float v : y) pk = std::max (pk, std::abs (v));
             g.setColour (col::outline.withAlpha (0.6f)); g.drawHorizontalLine ((int) gr.getCentreY(), gr.getX(), gr.getRight());
             juce::Path p;
             for (size_t i = 0; i < y.size(); ++i)
@@ -626,7 +631,7 @@ void draw (juce::Graphics& g, juce::Rectangle<float> r, const sg::Node& n, const
         }
         case Kind::Filter:
         {
-            const auto& m = filterResponse (n);
+            const auto& m = filterResponse (n, gpu);
             for (float f : { 100.0f, 1000.0f, 10000.0f })
             { g.setColour (col::outline.withAlpha (0.5f)); g.drawVerticalLine ((int) freqToX (f, gr), gr.getY(), gr.getBottom()); }
             const float top = 18.0f, bot = -42.0f;
@@ -785,8 +790,8 @@ int hitHandle (juce::Rectangle<float> r, const sg::Node& n, const GraphDef& d, j
     {
         const auto hp = d.kind == Kind::Level ? juce::Point<float> (gr.getX() + gr.getWidth() * n.spec.params[(size_t) d.px].toNorm (n.p (d.px)), gr.getCentreY())
                                               : mainHandlePos (gr, n, d);
-        const bool near = hp.getDistanceFrom (p) < 12.0f;
-        anchor = { &n, 0, p, 0.0f, near ? p - hp : juce::Point<float>() };
+        const bool closeToHandle = hp.getDistanceFrom (p) < 12.0f;
+        anchor = { &n, 0, p, 0.0f, closeToHandle ? p - hp : juce::Point<float>() };
         return 0;
     }
     return -1;

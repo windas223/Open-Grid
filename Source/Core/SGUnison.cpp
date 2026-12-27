@@ -113,7 +113,7 @@ void unisonBlock (UniCore& u, float coeff, const GlobalInfo& g)
     }
     for (auto& c : u.cur->clones)
     {
-        c->updateSmoothing (coeff);
+        c->advanceParameterRamps (g);
         c->beginBlock (g);
     }
 }

@@ -89,134 +89,6 @@ void SpectraGridEditor::OutputScope::paint (juce::Graphics& g)
     draw (right, body, col::accent2);
 }
 
-SpectraGridEditor::HistoryView::HistoryView()
-{
-    setOpaque (true);
-    addAndMakeVisible (list);
-    addAndMakeVisible (close);
-    addAndMakeVisible (restore);
-    list.setRowHeight (38);
-    list.onZoomWheel = [this] (float d) { zoomText (d); };
-    // borderless list on the card surface (no dark frame around the area)
-    list.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
-    list.setColour (juce::ListBox::outlineColourId, juce::Colours::transparentBlack);
-    list.setOutlineThickness (0);
-    restore.setButtonText ("Restore state");
-    restore.setTooltip ("Restore the selected state (double-click a row does the same)");
-    close.setTooltip ("Close the history (Esc)");
-    restore.setColour (juce::TextButton::buttonColourId, sgui::col::accent.withAlpha (0.28f));
-    restore.onClick = [this] { activate (list.getSelectedRow()); };
-    restore.setEnabled (false);
-}
-
-void SpectraGridEditor::HistoryView::refresh (SpectraGridProcessor& proc)
-{
-    if (version == proc.getHistoryVersion()) return;
-    version = proc.getHistoryVersion();
-    rows = proc.historyRows();
-    list.updateContent();
-    const auto current = std::find_if (rows.begin(), rows.end(), [] (const auto& row) { return row.steps == 0; });
-    list.selectRow ((int) std::distance (rows.begin(), current));
-    selectedRowsChanged (list.getSelectedRow());
-    list.repaint();
-    repaint();
-}
-
-static juce::Rectangle<int> historyCard (juce::Rectangle<int> bounds)
-{
-    auto r = bounds.reduced (24, 18);
-    return r.withSizeKeepingCentre (juce::jmin (r.getWidth(), 820), r.getHeight());
-}
-
-void SpectraGridEditor::HistoryView::paint (juce::Graphics& g)
-{
-    const sgui::ScopedTextScale sts (textScale);
-    g.fillAll (col::bg);
-    auto card = historyCard (getLocalBounds()).toFloat();
-    g.setColour (juce::Colour (0xff151a22)); g.fillRoundedRectangle (card, 10.0f);
-    g.setColour (juce::Colour (0xff303a45)); g.drawRoundedRectangle (card.reduced (0.5f), 10.0f, 1.0f);
-    auto area = card.reduced (20.0f, 16.0f);
-    auto head = area.removeFromTop (44.0f);
-    g.setColour (col::text); g.setFont (uiFont (19.0f, true));
-    g.drawText ("Edit History", head.removeFromTop (26.0f), juce::Justification::centredLeft);
-    int earlier = 0, redo = 0;
-    for (auto& r : rows) { earlier += r.steps < 0 ? 1 : 0; redo += r.steps > 0 ? 1 : 0; }
-    g.setColour (col::textDim); g.setFont (uiFont (12.0f));
-    g.drawText (juce::String (earlier) + " earlier  " + juce::String::fromUTF8 ("\xc2\xb7") + "  " + juce::String (redo) + " redo  "
-                + juce::String::fromUTF8 ("\xc2\xb7") + "  double-click a row to restore it", head, juce::Justification::centredLeft, true);
-    g.setColour (juce::Colour (0xff303a45));
-    g.fillRect (juce::Rectangle<float> (area.getX(), area.getY() + 6.0f, area.getWidth(), 1.0f));
-}
-
-void SpectraGridEditor::HistoryView::resized()
-{
-    auto area = historyCard (getLocalBounds()).reduced (20, 16);
-    auto bar = area.removeFromTop (44).removeFromTop (30);
-    close.setBounds (bar.removeFromRight (72));
-    bar.removeFromRight (8);
-    restore.setBounds (bar.removeFromRight (130));
-    area.removeFromTop (14);
-    list.setBounds (area);
-}
-
-juce::String SpectraGridEditor::HistoryView::getNameForRow (int index)
-{
-    if (! juce::isPositiveAndBelow (index, getNumRows())) return {};
-    const auto& row = rows[(size_t) index];
-    return (row.steps == 0 ? "Current: " : row.steps > 0 ? "Redo: " : "Earlier: ") + row.label;
-}
-
-void SpectraGridEditor::HistoryView::paintListBoxItem (int index, juce::Graphics& g, int w, int h, bool selected)
-{
-    const sgui::ScopedTextScale sts (textScale);
-    if (! juce::isPositiveAndBelow (index, getNumRows())) return;
-    const auto& row = rows[(size_t) index];
-    const bool current = row.steps == 0, isRedo = row.steps > 0;
-    auto rr = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (2.0f, 2.0f);
-    if (selected || current)
-    {
-        g.setColour (col::accent.withAlpha (selected ? 0.14f : 0.07f)); g.fillRoundedRectangle (rr, 6.0f);
-        if (selected) { g.setColour (col::accent.withAlpha (0.35f)); g.drawRoundedRectangle (rr.reduced (0.5f), 6.0f, 1.0f); }
-    }
-    // timeline: a line through every row, a dot per state (filled = current, hollow = redo)
-    const float lx = 18.0f, cy = (float) h * 0.5f;
-    g.setColour (juce::Colour (0xff303a45));
-    g.fillRect (lx - 0.75f, index == 0 ? cy : 0.0f, 1.5f, index == getNumRows() - 1 ? cy : (float) h - (index == 0 ? cy : 0.0f));
-    const auto dot = juce::Rectangle<float> (lx - 5.0f, cy - 5.0f, 10.0f, 10.0f);
-    g.setColour (col::bg); g.fillEllipse (dot);
-    if (current) { g.setColour (col::accent); g.fillEllipse (dot); g.setColour (col::accent.withAlpha (0.25f)); g.drawEllipse (dot.expanded (3.0f), 2.0f); }
-    else { g.setColour (isRedo ? col::textDim.withAlpha (0.6f) : juce::Colour (0xff9ba9b9)); g.drawEllipse (dot.reduced (1.0f), 1.6f); }
-    auto area = juce::Rectangle<int> (w, h).withTrimmedLeft (36).withTrimmedRight (12);
-    // state chip
-    const juce::String chip = current ? "CURRENT" : isRedo ? "REDO" : "EARLIER";
-    g.setFont (uiFont (10.0f, true));
-    const int cw = juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), chip) + 16;
-    auto chipR = area.removeFromLeft (juce::jmax (cw, juce::roundToInt (70.0f * textScale))).withSizeKeepingCentre (cw, juce::roundToInt (18.0f * textScale)).toFloat();
-    const auto cc = current ? col::accent : isRedo ? col::textDim : juce::Colour (0xff9ba9b9);
-    g.setColour (cc.withAlpha (0.14f)); g.fillRoundedRectangle (chipR, chipR.getHeight() * 0.5f);
-    g.setColour (cc); g.drawText (chip, chipR, juce::Justification::centred);
-    area.removeFromLeft (10);
-    if (row.time.toMilliseconds() > 0)
-    {
-        g.setColour (col::textDim); g.setFont (uiFont (11.5f));
-        g.drawText (row.time.formatted ("%H:%M:%S"), area.removeFromRight (juce::roundToInt (70.0f * textScale)), juce::Justification::centredRight);
-    }
-    g.setFont (uiFont (13.0f, current));
-    g.setColour (current ? col::text : isRedo ? col::textDim : juce::Colour (0xffc5cdd7));
-    g.drawText (row.label, area, juce::Justification::centredLeft, true);
-}
-
-void SpectraGridEditor::HistoryView::selectedRowsChanged (int row)
-{
-    restore.setEnabled (juce::isPositiveAndBelow (row, getNumRows()) && rows[(size_t) row].steps != 0);
-}
-
-void SpectraGridEditor::HistoryView::activate (int row)
-{
-    if (onRestore && juce::isPositiveAndBelow (row, getNumRows()) && rows[(size_t) row].steps != 0)
-        onRestore (rows[(size_t) row].steps);
-}
-
 SpectraGridEditor::SpectraGridEditor (SpectraGridProcessor& p)
     : AudioProcessorEditor (&p), proc (p), canvas (p), inspector (p), debug (p), partialEditor (p), moduleEditor (p), quickModuleBrowser (p), seqEditor (p), chronoEditor (p), wtEditor (p), resoEditor (p), oscEditor (p), modernEditor (p), msegEditor (p), resynthEditor (p), resynthXEditor (p), m10Editor (p), presetBrowser (p), panel (p), build (p), codePanel (p)
 {
@@ -264,10 +136,7 @@ SpectraGridEditor::SpectraGridEditor (SpectraGridProcessor& p)
     presetBrowser.onLoaded = [this]
     {
         presetBrowser.setVisible (false);
-        canvas.clearSelection();
-        if (canvas.hasOverlaps()) canvas.autoArrange (false); else canvas.frameAll();
-        syncTopBar();
-        presetBar.repaint();
+        showLoadedPatch();
         canvas.grabKeyboardFocus();
     };
     addChildComponent (panel);
@@ -419,7 +288,7 @@ SpectraGridEditor::SpectraGridEditor (SpectraGridProcessor& p)
     mapTg.onClick = [this] { canvas.showMinimap = mapTg.getToggleState(); canvas.onMinimapToggled(); canvas.repaint(); };
     sysRamBytes = sg::systemMemoryBytes();
     ramBytes = sg::processMemoryBytes();
-    for (auto* t : { &gridTab, &panelTab, &buildTab, &labTab })
+    for (auto* t : { &gridTab, &panelTab, &buildTab, &labTab, &uiLabTab })
     {
         addAndMakeVisible (t);
         t->setClickingTogglesState (true);
@@ -429,6 +298,15 @@ SpectraGridEditor::SpectraGridEditor (SpectraGridProcessor& p)
     quickUpdateBtn.setClickingTogglesState (false);
     gridTab.setToggleState (true, juce::dontSendNotification);
     gridTab.onClick = [this] { showPanel (false); };
+    panel.hideModeButton = true;
+    addChildComponent (panelModeBtn);
+    panelModeBtn.setTooltip ("Switch between editing and playing the panel");
+    panelModeBtn.onClick = [this]
+    {
+        panel.setEditMode (! panel.isEditMode());
+        panelModeBtn.setButtonText (panel.isEditMode() ? "EDIT" : "PLAY");
+        panelModeBtn.setToggleState (! panel.isEditMode(), juce::dontSendNotification);
+    };
     panelTab.onClick = [this] { showPanel (true); };
     buildTab.onClick = [this] { showBuild(); };
     labTab.setTooltip ("Open DSP Lab checkpoints and module testing");
@@ -444,8 +322,10 @@ SpectraGridEditor::SpectraGridEditor (SpectraGridProcessor& p)
             if (! dspLab)
             {
                 dspLab = std::make_unique<sgui::DspLab> (proc);
-                addChildComponent (*dspLab);
-                dspLab->onPatchMutator = [this] { presetBrowser.showMutator(); };
+                addChildComponent (labScroll);
+                labScroll.setScrollBarsShown (true, false);
+                labScroll.setViewedComponent (dspLab.get(), false);
+                dspLab->onPatchMutator = [this] (int family) { presetBrowser.showMutator(family); };
                 dspLab->selectedNode = [this] { return canvas.getPrimarySelection(); };
                 dspLab->onCheckout = [this]
                 {
@@ -458,12 +338,45 @@ SpectraGridEditor::SpectraGridEditor (SpectraGridProcessor& p)
         }
         resized();
     };
+    // UI Lab uses the existing PanelDesigner model and research worker, not a second designer.
+    addChildComponent (uiLabControls);
+    for (auto* b : { &uiLabScratch, &uiLabEvolve, &uiLabContinuous, &uiLabStop, &uiLabLibrary })
+        uiLabControls.addAndMakeVisible (*b);
+    uiLabControls.addAndMakeVisible (uiLabStatus);
+    uiLabStatus.setColour (juce::Label::textColourId, col::textDim);
+    uiLabTab.setTooltip ("Open UI Lab and preview the discovered interface");
+    uiLabTab.onClick = [this]
+    {
+        if (uiLabMode)
+        {
+            hideOverlays();
+            uiLabTab.setToggleState (true, juce::dontSendNotification);
+            uiLabControls.toFront (false);
+            resized();
+            return;
+        }
+        showPanel (true, false);   // do not create or overwrite a panel just by opening research tools
+        uiLabMode = true;
+        panelTab.setToggleState (false, juce::dontSendNotification);
+        uiLabTab.setToggleState (true, juce::dontSendNotification);
+        uiLabControls.setVisible (true);
+        uiLabControls.toFront (false);
+        refreshUiLabControls();
+        resized();
+    };
+    uiLabScratch.onClick = [this] { panel.runUiLab (true); refreshUiLabControls(); };
+    uiLabEvolve.onClick = [this] { panel.runUiLab (false); refreshUiLabControls(); };
+    uiLabContinuous.onClick = [this] { panel.runUiLab (true, true); refreshUiLabControls(); };
+    uiLabStop.onClick = [this] { panel.uiLabStop.store (true); refreshUiLabControls(); };
+    uiLabLibrary.onClick = [this] { panel.openUiLabLibrary(); };
+    refreshUiLabControls();
     buildTab.setTooltip ("Compile this patch as a VST3 / Standalone / AU / LV2 plugin (Ctrl+B builds)");
     quickUpdateBtn.onClick = [this] { showBuild(); build.updateVST3AndStandalone(); };
     quickUpdateBtn.setTooltip ("Build and install the latest patch as a VST3 and standalone app");
    #if SG_EMBEDDED_PATCH
     buildTab.setVisible (false);      // exported products do not ship the compiler
     labTab.setVisible (false);
+    uiLabTab.setVisible (false);
    #endif
     gridTab.setTooltip ("Modular patching grid");
     panelTab.setTooltip ("Design / play the front panel of your instrument");
@@ -482,7 +395,7 @@ SpectraGridEditor::SpectraGridEditor (SpectraGridProcessor& p)
     for (int i : { 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 20, 24, 32, 48, 64, 96, 128 }) voicesBox.addItem (juce::String (i), i);
     voicesBox.setTooltip ("Polyphony: up to 128 voices (the CPU guard sheds voices if the CPU runs out)");
     modeBox.addItem ("Poly", 1); modeBox.addItem ("Mono", 2); modeBox.addItem ("Legato", 3);
-    glide.setRange (0.0, 35.0, 0.1); glide.setSkewFactorFromMidPoint (10.0);     // v29.24: global glide 0 .. 35 ms
+    glide.setRange (0.0, sg::kMaxGlideMs, 0.1); glide.setSkewFactorFromMidPoint (10.0);     // v29.24: global glide 0 .. 35 ms
     glide.setTextValueSuffix (" ms");
     glide.setTooltip ("Keyboard glide (portamento). Right-click the GLIDE knob on the keybed: Always / Legato and constant time / constant rate.");
     voicesBox.onChange = [this] { applySettingsFromTopBar(); };
@@ -550,6 +463,7 @@ SpectraGridEditor::SpectraGridEditor (SpectraGridProcessor& p)
         return t;
     };
     canvas.onOpenEditor = [this] (int id) { openEditorFor (id); };
+    panel.gridFace = [this] (const auto& n, auto& knobs, auto& choices) { return canvas.panelFace (n, knobs, choices); };
     panel.onOpenModuleEditor = [this] (int id) { openEditorFor (id); };
     build.setOnOpenModuleEditor (panel.onOpenModuleEditor);
     panel.onOpenCode = [this] (int id) { canvas.openCodeFor (id); };   // v40: "</>" on PANEL components = the grid's code action
@@ -751,10 +665,24 @@ void SpectraGridEditor::showHelp()
     if (! opened) helpPanel.focusSearch();
 }
 
-void SpectraGridEditor::showPanel (bool p)
+void SpectraGridEditor::refreshUiLabControls()
 {
+    const bool busy = panel.uiLabBusy;
+    uiLabScratch.setEnabled (! busy);
+    uiLabEvolve.setEnabled (! busy);
+    uiLabContinuous.setEnabled (! busy);
+    uiLabStop.setEnabled (busy && ! panel.uiLabStop.load());
+    uiLabStatus.setText (busy ? (panel.uiLabStop.load() ? "Stopping..." : "Research running") : "Ready",
+                         juce::dontSendNotification);
+}
+
+void SpectraGridEditor::showPanel (bool p, bool createStarter)
+{
+    uiLabMode = false;
+    uiLabControls.setVisible (false);
+    uiLabTab.setToggleState (false, juce::dontSendNotification);
     labMode = false;
-    if (dspLab) dspLab->setVisible (false);
+    labScroll.setVisible (false);
     labTab.setToggleState (false, juce::dontSendNotification);
     hideOverlays();
     buildMode = false;
@@ -771,14 +699,18 @@ void SpectraGridEditor::showPanel (bool p)
             const juce::ScopedLock lock (proc.patchLock);
             hasSavedLayout = ! proc.patch.panelData.empty();
         }
-        if (panel.isEmpty() && ! hasSavedLayout)
+        if (createStarter && panel.isEmpty() && ! hasSavedLayout)
         {
             proc.pushUndo ("Start panel layout");
             panel.startLayout();
         }
         if (!panelOpened)
         {
-            panel.setEditMode (false);
+           #if SG_EMBEDDED_PATCH
+            panel.setEditMode (false);      // exported product: first open is PLAY mode
+           #else
+            panel.setEditMode (true);       // the designer: first open is EDIT mode (components / parameters / layers browser visible)
+           #endif
             panelOpened = true;
         }
         panel.toFront (false);
@@ -811,6 +743,16 @@ void SpectraGridEditor::setGL (bool on)
     }
     else if (! on && gl.isAttached()) gl.detach();
    #endif
+}
+
+void SpectraGridEditor::showLoadedPatch()
+{
+    // Refresh in the load callback, without waiting for the 10 Hz editor timer.
+    lastPatchVersion = proc.patchVersion.load();
+    canvas.showLoadedPatch();
+    if (partialEditor.isVisible()) partialEditor.setNode (partialEditor.getNode());
+    syncTopBar();
+    presetBar.repaint();
 }
 
 void SpectraGridEditor::syncTopBar()
@@ -853,6 +795,7 @@ void SpectraGridEditor::timerCallback()
         else keyStateChanged (false, focused);
     }
     refreshTooltips();
+    if (uiLabMode) refreshUiLabControls();
     proc.checkOversampleChanges();                             // (the output scope refreshes itself at 60 fps)
     if (proc.noticeCount() != lastNotice)                     // v17: latency / MIDI learn / tuning messages
     {
@@ -1049,7 +992,7 @@ void SpectraGridEditor::openEditorFor (int nodeId, bool fromCode)
     {
         if (auto* hp = dynamic_cast<sghost::HostedPluginNode*> (keep.get()))
         {
-            if (hp->isLoaded()) hp->openEditorWindow();
+            if (hp->isLoaded()) hp->openEditorWindow (true);
             else canvas.showPluginMenu (nodeId);
         }
     }
@@ -1170,7 +1113,14 @@ void SpectraGridEditor::showPatchMenu()
             if (index < editorNodes.size()) openEditorFor (editorNodes[index]);
             return;
         }
-        if (r >= 100) { proc.pushUndo ("template"); proc.loadTemplate (r - 100); presetBrowser.library.currentKey = "factory:" + SpectraGridProcessor::templateNames()[r - 100]; canvas.clearSelection(); return; }
+        if (r >= 100)
+        {
+            proc.pushUndo ("template");
+            proc.loadTemplate (r - 100);
+            presetBrowser.library.currentKey = "factory:" + SpectraGridProcessor::templateNames()[r - 100];
+            showLoadedPatch();
+            return;
+        }
         if (r == 70)
         {
             auto& prefs = sgui::toolchain::settings();
@@ -1194,7 +1144,11 @@ void SpectraGridEditor::showPatchMenu()
             chooser = std::make_unique<juce::FileChooser> ("Open patch", proc.lastPatchFile, "*.sgpatch");
             chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
             {
-                if (fc.getResult().existsAsFile() && proc.loadPatchFile (fc.getResult())) { presetBrowser.library.currentKey = fc.getResult().getFullPathName(); canvas.clearSelection(); if (canvas.hasOverlaps()) canvas.autoArrange (false); else canvas.frameAll(); }
+                if (fc.getResult().existsAsFile() && proc.loadPatchFile (fc.getResult()))
+                {
+                    presetBrowser.library.currentKey = fc.getResult().getFullPathName();
+                    showLoadedPatch();
+                }
             });
         }
         else if (r == 2 && proc.lastPatchFile != juce::File()) proc.savePatchFile (proc.lastPatchFile);
@@ -1383,35 +1337,19 @@ void SpectraGridEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::black.withAlpha (0.5f)); g.drawHorizontalLine (topH - 1, 0.0f, (float) getWidth());
     g.setColour (col::outline.withAlpha (0.8f)); g.drawHorizontalLine (topH - 2, 0.0f, (float) getWidth());
     if (topH > 44) { g.setColour (col::outline.withAlpha (0.45f)); g.drawHorizontalLine (44, 12.0f, (float) getWidth() - 12.0f); }
+    if (topH > 74) g.drawHorizontalLine (74, 12.0f, (float) getWidth() - 12.0f);
     top = top.removeFromTop (44);
 
     // logo
     auto logo = top.removeFromTop (44).removeFromLeft (logoW + 8).reduced (12, 8);   // row 1 only
-    // Open grid mark: a connected 3x3 node field with its upper-right cell open.
-    const float gx = (float) logo.getX() + 3.0f, gy = (float) logo.getY() + 4.0f;
-    const float step = logoW > 60 ? 9.0f : 5.0f;
-    const float nodeSize = logoW > 60 ? 4.4f : 3.0f;
-    const float centre = nodeSize * 0.5f;
-    g.setColour (juce::Colour (0xff8e9cff).withAlpha (0.72f));
-    for (int row = 0; row < 3; ++row)
-        for (int col = 0; col < 2; ++col)
-            if (! (row == 0 && col == 1))
-                g.drawLine (gx + (float) col * step + centre, gy + (float) row * step + centre,
-                            gx + (float) (col + 1) * step + centre, gy + (float) row * step + centre, 1.3f);
-    for (int row = 0; row < 2; ++row)
-        for (int col = 0; col < 3; ++col)
-            if (! (row == 0 && col == 2))
-                g.drawLine (gx + (float) col * step + centre, gy + (float) row * step + centre,
-                            gx + (float) col * step + centre, gy + (float) (row + 1) * step + centre, 1.3f);
-    g.setColour (juce::Colour (0xff5ee8d2).withAlpha (0.72f));
-    for (int row = 0; row < 3; ++row)
-        for (int col = 0; col < 3; ++col)
-        {
-            if (row == 0 && col == 2) continue;
-            const float x = gx + (float) col * step, y = gy + (float) row * step;
-            g.setColour (juce::Colour::fromHSV (0.50f + 0.08f * (float) (row + col), 0.72f, 0.98f, 1.0f));
-            g.fillEllipse (x, y, nodeSize, nodeSize);
-        }
+    // Same small mark as the Windows icon, embedded for hosts without an asset directory.
+    static const unsigned char iconPng[] = {
+        #include "../../Resources/Icon/OpenGridSmallPng.inc"
+    };
+    static const auto mark = juce::ImageFileFormat::loadFrom (iconPng, sizeof (iconPng));
+    const int size = logoW > 60 ? 28 : 22;
+    g.drawImageWithin (mark, logo.getX() - (logoW > 60 ? 0 : 5), logo.getCentreY() - size / 2,
+                       size, size, juce::RectanglePlacement::centred);
     if (logoW > 60)
     {
         g.setColour (col::text); g.setFont (uiFont (17.0f, true));
@@ -1641,17 +1579,24 @@ void SpectraGridEditor::resized()
     // meters / toggles on its right when row 1 is too narrow). Items only shrink when even that does not fit.
     // The GPU (OpenGL) and Modules toggles live in Options (View) - their toolbar space is reclaimed.
     glBtn.setVisible (false); browserBtn.setVisible (false); presetBar.setVisible (false);
-    auto layoutTop = [&] (int level, bool clusterOnRow2, juce::Rectangle<int> row1, juce::Rectangle<int> row2) -> bool
+    panelModeBtn.setVisible (panelMode && ! buildMode);
+    panelModeBtn.setButtonText (panel.isEditMode() ? "EDIT" : "PLAY");
+    panelModeBtn.setToggleState (! panel.isEditMode(), juce::dontSendNotification);
+    auto layoutTop = [&] (int level, bool clusterOnRow2, juce::Rectangle<int> row1, juce::Rectangle<int> row2, juce::Rectangle<int> row3) -> bool
     {
         auto top = row1;
-        auto voicesRow = row2;
+        auto voicesRow = row3.isEmpty() ? row2 : row3;
         const bool compact = level >= 1;
         logoW = level >= 2 ? 36 : 182;
         top.removeFromLeft (logoW);
-        const int tabW = level >= 4 ? 52 : 64;
+        const int tabW = level >= 5 ? 46 : level >= 4 ? 52 : 64;
         gridTab.setBounds (top.removeFromLeft (tabW)); panelTab.setBounds (top.removeFromLeft (tabW + 4));
         if (buildTab.isVisible()) buildTab.setBounds (top.removeFromLeft (tabW + 2));
         if (labTab.isVisible()) labTab.setBounds (top.removeFromLeft (tabW + 12));
+        if (uiLabTab.isVisible()) uiLabTab.setBounds (top.removeFromLeft (tabW + 10));
+        presetBtn.setBounds (top.removeFromLeft (level >= 3 ? 104 : 120));
+        const bool tabsFit = top.getWidth() > 0;
+        if (! row3.isEmpty()) top = row2;
         const bool showQuickUpdate = false;           // Update lives in the Build tab only (same action)
         quickUpdateBtn.setVisible (showQuickUpdate);
         if (showQuickUpdate) { quickUpdateBtn.setBounds (top.removeFromLeft (62)); top.removeFromLeft (4); }
@@ -1663,11 +1608,12 @@ void SpectraGridEditor::resized()
         historyBtn.setBounds (top.removeFromLeft (level >= 3 ? 54 : 68)); top.removeFromLeft (2);
         undoBtn.setBounds (top.removeFromLeft (urW)); top.removeFromLeft (2);
         redoBtn.setBounds (top.removeFromLeft (urW)); top.removeFromLeft (level >= 3 ? 6 : 10);
-        presetBtn.setBounds (top.removeFromLeft (level >= 3 ? 104 : 120)); top.removeFromLeft (8);
+        top.removeFromLeft (8);
+        const bool navFits = tabsFit && top.getWidth() > 0;
         // Voices section, then (left to right, right after Glide) the meters, scope, master, pause and the
         // Inspector / Debugger toggles - all on row 2, under the Grid tab
         // one row: right after Preset Browser; only a window too narrow for that uses row 2 (under the Grid tab)
-        auto v = clusterOnRow2 ? voicesRow.withTrimmedLeft (gridTab.getX() - voicesRow.getX()) : top;
+        auto v = clusterOnRow2 ? (row3.isEmpty() ? voicesRow.withTrimmedLeft (gridTab.getX() - voicesRow.getX()) : voicesRow) : top;
         glBtn.setBounds ({}); browserBtn.setBounds ({});
         voicesL.setVisible (! compact); voicesBox.setVisible (true); modeBox.setVisible (true); glide.setVisible (true); glideL.setVisible (! compact);
         if (! compact) voicesL.setBounds (v.removeFromLeft (46));
@@ -1683,22 +1629,32 @@ void SpectraGridEditor::resized()
         pauseBtn.setBounds (v.removeFromLeft (30).reduced (0, 1)); v.removeFromLeft (4);       // Panic, right before the volume
         masterKnob.setBounds (v.removeFromLeft (30)); v.removeFromLeft (level >= 3 ? 6 : 12);
         const int sideW = level >= 3 ? 60 : 78;
+        panelModeBtn.setBounds (v.withWidth (sideW));
         inspectorBtn.setBounds (v.removeFromLeft (sideW)); v.removeFromLeft (4);
         debugBtn.setBounds (v.removeFromLeft (sideW));
         titleArea = {};
-        return v.getWidth() > 0;      // removeFrom* clamps: leftover space means everything fitted
+        return navFits && v.getWidth() > 0;      // removeFrom* clamps: leftover space means everything fitted
     };
     {
         topH = 44;
         const auto single = getLocalBounds().removeFromTop (44).reduced (8, 8);
         bool placed = false;
-        for (int level = 0; level <= 2 && ! placed; ++level) placed = layoutTop (level, false, single, {});
+        for (int level = 0; level <= 2 && ! placed; ++level) placed = layoutTop (level, false, single, {}, {});
         if (! placed)
         {
             topH = 74;
             auto bar = getLocalBounds().removeFromTop (topH);
             const auto row1 = bar.removeFromTop (44).reduced (8, 8), row2 = bar.reduced (8, 2).withTrimmedBottom (2);
-            for (int level = 0; level <= 6 && ! placed; ++level) placed = layoutTop (level, true, row1, row2);
+            for (int level = 0; level <= 6 && ! placed; ++level) placed = layoutTop (level, true, row1, row2, {});
+        }
+        if (! placed)
+        {
+            topH = 104;
+            auto bar = getLocalBounds().removeFromTop (topH);
+            const auto row1 = bar.removeFromTop (44).reduced (8, 8);
+            const auto row2 = bar.removeFromTop (30).reduced (8, 2);
+            const auto row3 = bar.reduced (8, 2);
+            layoutTop (6, true, row1, row2, row3);
         }
     }
     r.removeFromTop (topH);
@@ -1716,6 +1672,25 @@ void SpectraGridEditor::resized()
     const int quickW = juce::jmin (workArea.getWidth(), juce::jmin (680, juce::jmax (460, workArea.getWidth() * 2 / 3)));
     const int quickH = juce::jmin (workArea.getHeight(), juce::jmin (460, juce::jmax (320, workArea.getHeight() * 3 / 4)));
     quickModuleBrowser.setBounds (workArea.withSizeKeepingCentre (quickW, quickH));
+    if (uiLabMode && panelMode && ! buildMode)
+    {
+        const int rowH = juce::jmax (30, juce::roundToInt (uiFont (13.5f).getHeight()) + 12);
+        const int gap = 6;
+        int x = gap, y = 2;
+        for (auto* b : { &uiLabScratch, &uiLabEvolve, &uiLabContinuous, &uiLabStop, &uiLabLibrary })
+        {
+            const int w = juce::jmin (juce::jmax (1, r.getWidth()-2*gap),
+                juce::GlyphArrangement::getStringWidthInt (uiFont (13.5f, true), b->getButtonText()) + 20);
+            if (x + w + gap > r.getWidth() && x > gap) { x = gap; y += rowH; }
+            b->setBounds (x, y, w, rowH - 4);
+            x += w + gap;
+        }
+        const int statusW = juce::GlyphArrangement::getStringWidthInt (uiFont (13.5f), "Research running") + 16;
+        if (x + statusW > r.getWidth()) { x = gap; y += rowH; }
+        uiLabStatus.setBounds (x, y, juce::jmin (statusW, juce::jmax (0, r.getWidth()-x)), rowH - 4);
+        uiLabControls.setBounds (r.removeFromTop (y + rowH));
+        panel.setBounds (r);
+    }
     if (helpPanel.isVisible()) return;
     if (buildMode && codePanel.isVisible())
     {
@@ -1763,8 +1738,12 @@ void SpectraGridEditor::resized()
     const bool codeDocked = codePanel.isVisible();                 // v38: every code mode docks (was: Spectra Script only)
     const bool labDocked = labMode && ! codeDocked;
     labTab.setToggleState (labMode, juce::dontSendNotification);
-    if (dspLab) dspLab->setVisible (labDocked);
-    if (labDocked && dspLab) dspLab->setBounds (r.removeFromRight (juce::jmin (420, r.getWidth() * 2 / 5)));
+    labScroll.setVisible (labDocked && dspLab != nullptr);
+    if (labDocked && dspLab)
+    {
+        labScroll.setBounds (r.removeFromRight (juce::jmin (420, r.getWidth() * 2 / 5)));
+        dspLab->resized();
+    }
     const bool inspectorDocked = showInspector && ! codeDocked && (! labDocked || r.getWidth() >= 650);
     if (inspectorDocked)
     {

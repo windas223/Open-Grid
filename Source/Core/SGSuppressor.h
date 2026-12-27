@@ -246,10 +246,8 @@ private:
         }
     }
 
-    void publish (int N, float sRate)
+    void publish (int /*N*/, float /*sRate*/)
     {
-        const int K = N / 2;
-        const double binHz = sRate / (double) N;
         float mc = 0.0f;
         const auto& R = red[0];
         for (int d = 0; d < kDisp; ++d)

@@ -1,6 +1,6 @@
 // =============================================================================
 //  Spectra Grid - keybed side strip for the Panel keyboard (v16.4.1):
-//  pitch-bend wheel (springs back), mod wheel (CC 1), MONO button, GLIDE knob
+//  pitch-bend wheel (springs back), mod wheel (CC 1), voice mode selector, GLIDE knob
 //  and the voice count (active / limit, click to set the polyphony).
 //  The wheels send real MIDI into the processor and follow a hardware
 //  controller; the engine bends every voice and the mod wheel drives a built-in
@@ -50,6 +50,6 @@ private:
     float startVal = 0.0f; float startY = 0.0f;
     float springFrom = 0.0f; double springT0 = -1.0;     // pitch bend return animation
     int shownActive = -1, shownLimit = -1, shownMode = -1; float shownGlide = -1.0f;
-    int lastMonoMode = 1;                                // what MONO switches to (Mono or Legato)
+    bool glideUndoPushed = false;
 };
 } // namespace sgui

@@ -45,26 +45,44 @@ class BinsInNode : public Node
 {
 public:
     using Node::Node;
-    void process (const Ctx& c, const float* const*, float* const* out) override
+    void process (const Ctx& c, const float* const* in, float* const* out) override
     {
         const auto* g = c.gi;
         const int port = std::clamp (pi (0), 1, 8) - 1;
         if (g == nullptr || g->specIn == nullptr || port >= g->specNumIn || g->specBins <= 0) { zeroOuts (spec, c, out); return; }
-        const float* reL = g->specIn[port * 4 + 0]; const float* reR = g->specIn[port * 4 + 1];
-        const float* imL = g->specIn[port * 4 + 2]; const float* imR = g->specIn[port * 4 + 3];
-        const int off = g->blockOffset;
+        const auto mask = connectedIns.load (std::memory_order_relaxed);
+        const auto* src = g->specIn + port * 4;
         for (int i = 0; i < c.n; ++i)
         {
-            const int k = std::min (off + i, g->specBins - 1);
-            const float a[2] = { reL[k], reR[k] }, b[2] = { imL[k], imR[k] };
             for (int ch = 0; ch < 2; ++ch)
             {
-                SG_OUT (0, ch)[i] = a[ch]; SG_OUT (1, ch)[i] = b[ch];
-                SG_OUT (2, ch)[i] = std::sqrt (a[ch] * a[ch] + b[ch] * b[ch]);
-                SG_OUT (3, ch)[i] = std::atan2 (b[ch], a[ch]);
+                int k = std::clamp (g->blockOffset + i, 0, g->specBins - 1);
+                if (mask & 48u)
+                {
+                    const float index = (mask & 32u) && g->specBinHz > 0.f
+                        ? SG_IN (5, ch)[i] / g->specBinHz
+                        : (mask & 16u) ? SG_IN (4, ch)[i] : (float) k;
+                    if (std::isfinite (index))
+                        k = (int) std::round (std::clamp (index, 0.f, (float) (g->specBins - 1)));
+                }
+                float re = (mask & 1u) ? SG_IN (0, ch)[i] : src[ch][k];
+                float im = (mask & 2u) ? SG_IN (1, ch)[i] : src[2 + ch][k];
+                float mag = std::sqrt (re * re + im * im);
+                float phase = std::atan2 (im, re);
+                if (mask & 12u)
+                {
+                    if (mask & 4u) mag = std::max (0.f, SG_IN (2, ch)[i]);
+                    if (mask & 8u) phase = SG_IN (3, ch)[i];
+                    re = mag * std::cos (phase);
+                    im = mag * std::sin (phase);
+                }
+                SG_OUT (0, ch)[i] = re;
+                SG_OUT (1, ch)[i] = im;
+                SG_OUT (2, ch)[i] = mag;
+                SG_OUT (3, ch)[i] = phase;
+                SG_OUT (4, ch)[i] = (float) k;
+                SG_OUT (5, ch)[i] = (float) k * g->specBinHz;
             }
-            SG_OUT (4, 0)[i] = SG_OUT (4, 1)[i] = (float) k;
-            SG_OUT (5, 0)[i] = SG_OUT (5, 1)[i] = (float) k * g->specBinHz;
         }
     }
 };
@@ -950,7 +968,11 @@ void registerV18Modules (Registry& r)
     // ---- FFT domain
     { auto s = mk ("fft_bins_in", "FFT Bins In", Category::FFT,
                    "Inside a Spectral Macro: the spectrum of its input Port, one bin per sample (0 = DC ... N/2 = Nyquist). Re / Im are the complex "
-                   "value as two stereo signals; Mag / Phase the same in polar form; Bin is the index and Hz its frequency. Outside a Spectral Macro it is silent.");
+                   "value as two stereo signals; Mag / Phase the same in polar form; Bin is the index and Hz its frequency. Outside a Spectral Macro it is silent. "
+                   "Left inputs override each channel per bin. Hz takes priority over Bin (nearest source bin, clamped). "
+                   "Re and Im replace components first, then Mag and Phase (radians) override polar values. Right outputs report the result.");
+      s.ins = { pin ("Re", SigType::Audio), pin ("Im", SigType::Audio), pin ("Mag", SigType::Audio),
+                pin ("Phase", SigType::Audio), pin ("Bin", SigType::Mod), pin ("Hz", SigType::Mod) };
       s.params = { prmInt ("Port", 1, 8, 1) };
       s.outs = { pout ("Re", SigType::Audio), pout ("Im", SigType::Audio), pout ("Mag", SigType::Audio), pout ("Phase", SigType::Audio),
                  pout ("Bin", SigType::Mod), pout ("Hz", SigType::Mod) };

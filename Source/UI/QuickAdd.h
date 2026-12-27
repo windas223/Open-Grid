@@ -22,6 +22,7 @@ public:
         bool plugin = false;
         bool compatible = true;
         float fit = 1.0f;                   // v37: 0..1 how well it fits the dragged cable
+        juce::Colour rowColour = juce::Colours::transparentBlack;
     };
 
     QuickAdd()
@@ -116,7 +117,7 @@ public:
             if (r.getY() > catArea.getBottom()) break;
             const int c = catRows[(size_t) i];
             const bool on = c == cat, hot = hoverCat == i;
-            if (on || hot) { g.setColour ((on ? col::accent.withAlpha (0.22f) : col::panel2)); g.fillRoundedRectangle (r.toFloat(), 4.0f); }
+            if (on || hot) drawBrowserSelection (g, r, c < 0 ? col::textDim : catColour (c));
             g.setColour (c < 0 ? col::text : catColour (c));
             g.fillEllipse ((float) r.getX() + 6.0f, (float) r.getCentreY() - 3.0f, 6.0f, 6.0f);
             g.setColour (c < 0 ? (on ? col::text : col::textDim) : catColour (c).withAlpha (on || hot ? 1.0f : 0.85f));   // shared Grid category colour
@@ -147,10 +148,10 @@ public:
             if (idx >= (int) shown.size()) break;
             const auto& it = items[(size_t) shown[(size_t) idx]];
             auto r = juce::Rectangle<int> (listArea.getX(), listArea.getY() + k * rowH(), listArea.getWidth(), rowH());
-            if (idx == sel || multi.count (shown[(size_t) idx])) { g.setColour (col::accent.withAlpha (idx == sel ? 0.25f : 0.18f)); g.fillRoundedRectangle (r.toFloat().reduced (1.0f), 4.0f); }
-            else if (idx == hoverRow) { g.setColour (col::panel2); g.fillRoundedRectangle (r.toFloat().reduced (1.0f), 4.0f); }
-            const auto cc = catColour (it.cat);
-            g.setColour (cc); g.fillRoundedRectangle ((float) r.getX() + 6.0f, (float) r.getY() + 6.0f, 3.0f, (float) kRowH - 12.0f, 1.5f);
+            const auto cc = it.rowColour.isTransparent() ? catColour (it.cat) : it.rowColour;
+            if (idx == sel || multi.count (shown[(size_t) idx])) drawBrowserSelection (g, r, cc);
+            else if (idx == hoverRow) drawBrowserSelection (g, r, cc.darker (0.5f));
+            g.setColour (cc); g.fillEllipse (r.toFloat().removeFromLeft (18.0f).withSizeKeepingCentre (6.0f, 6.0f));
             g.setColour (it.compatible ? col::text : col::textDim);
             g.setFont (uiFont (13.0f * textScale, idx == sel));
             g.drawText (it.name, r.withTrimmedLeft (16).withWidth (r.getWidth() / 2), juce::Justification::centredLeft, true);
@@ -404,8 +405,8 @@ private:
         if (sel >= scroll + visibleRows()) scroll = sel - visibleRows() + 1;
         repaint();
     }
-    // the category column shrinks its rows to fit (and scrolls with the wheel if it still does not)
-    int catH() const { return juce::jmax (juce::roundToInt (kCatH * textScale), catRows.empty() ? kCatH : catArea.getHeight() / juce::jmax (1, (int) catRows.size())); }
+    // Keep sparse category lists as compact as the grid browser.
+    int catH() const { return juce::jmax (1, juce::roundToInt (kCatH * textScale)); }
     juce::Rectangle<int> catRect (int i) const { return { catArea.getX(), catArea.getY() + (i - catScroll) * catH(), catArea.getWidth(), catH() }; }
     int catAt (juce::Point<int> p) const
     {

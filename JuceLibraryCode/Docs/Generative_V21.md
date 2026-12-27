@@ -1,0 +1,2 @@
+# Generative V21
+32 clocked modules, including 20 new algorithms. Root transposition is available for pitch modules. Patch Compass is a clocked root source, not a shared harmony bus. Piano Roll Tools > Note Operators adds timing and length spread, octave variation and repeat gate presets. V21 reads legacy and V20 patterns; older versions cannot read V21 patterns. Pitch expression remains mono and preset based. Full UI build and musical validation pending.

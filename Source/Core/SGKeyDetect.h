@@ -238,7 +238,7 @@ inline Result analyse (const float* mono, int len, float sr, const std::vector<d
         r.key = kc.first; r.confidence = kc.second;
     }
     // 4. per transient segment
-    r.segKey.assign (onsets.size(), -1); r.segNote.assign (onsets.size(), -1); r.segConf.assign (onsets.size(), 0.0f);
+    r.segKey.assign (onsets.size(), int8_t{-1}); r.segNote.assign (onsets.size(), int8_t{-1}); r.segConf.assign (onsets.size(), 0.0f);
     for (size_t i = 0; i < onsets.size(); ++i)
     {
         const int s0 = (int) onsets[i] + (int) (0.008f * sr);

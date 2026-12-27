@@ -932,16 +932,14 @@ bool CodeEditorPanel::openCpp (int id)
         editor->scrollToLine (juce::jmax (0, defLine - 4));
         editor->moveCaretTo (juce::CodeDocument::Position (doc, defLine - 1, 0), false);
         title = "C++  -  " + name + "  (" + cls + ")";
-        cppInfo = cppFile.getFullPathName() + ":" + juce::String (defLine) + (regFile != juce::File() ? "   |   registered in " + regFile.getFileName() + ":" + juce::String (regLine) : juce::String())
-                + "\nSaving changes the Open Grid sources: they take effect in plugins you compile in the BUILD tab (or when Open Grid itself is rebuilt). "
-                  "Open a Script draft to edit a script version of this module.";
+        cppInfo = cppFile.getFullPathName() + ":" + juce::String (defLine) + (regFile != juce::File() ? "   |   registered in " + regFile.getFileName() + ":" + juce::String (regLine) : juce::String());
     }
     else
     {
-        doc.replaceAllContent ("// The C++ sources were not found.\n// Set the Open Grid source folder in the BUILD tab (PATHS > Sources), then open this again.\n"
-                               "// You can still open a Script draft for this module.\n");
+        doc.replaceAllContent (juce::String());
+        doc.clearUndoHistory();
         title = "C++  -  " + name;
-        cppInfo = "Sources not found";
+        cppInfo = "Sources unavailable. Select the Open Grid source folder in Build Studio.";
     }
     appliedSource = doc.getAllContent();
     dirty = false;
@@ -950,6 +948,7 @@ bool CodeEditorPanel::openCpp (int id)
     drawerOpen = true; drawerPage = 2;     // v50: the native C++ editor opens on the bench / analyzer
     for (auto* c : { (juce::Component*) &forkBtn, (juce::Component*) &saveBtn, (juce::Component*) &buildBtn, (juce::Component*) &revertBtn }) c->setVisible (true);
     saveBtn.setEnabled (cppFile.existsAsFile());
+    saveBtn.setTooltip ("Save native source changes. Rebuild Open Grid or the exported product to apply them.");
     resized(); repaint();
     editor->grabKeyboardFocus();
     return true;

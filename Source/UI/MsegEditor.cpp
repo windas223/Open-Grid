@@ -3,6 +3,7 @@
 // =============================================================================
 #include <cstring>
 #include "MsegEditor.h"
+#include "ProductLayout.h"
 #include "UserPresetTrash.h"
 #include "../Plugin/PluginProcessor.h"
 
@@ -342,18 +343,28 @@ void MsegEditor::showPresetMenu()
 {
     juce::PopupMenu m, factory, user, del;
     const auto names = sg::Curve::presetNames();
-    for (int i = 0; i < (int) names.size(); ++i) factory.addItem (100 + i, names[(size_t) i]);
+    const auto hidden = hiddenfactory::load ("FunctionPresets");     // v29.27: factory shapes can be deleted (hidden) too
+    for (int i = 0; i < (int) names.size(); ++i)
+        if (! hidden.contains (juce::String (names[(size_t) i])))
+        {
+            factory.addItem (100 + i, names[(size_t) i]);
+            del.addItem (5000 + i, juce::String (names[(size_t) i]) + "  (factory)");
+        }
     m.addSubMenu ("Factory", factory);
     auto files = presetDir().findChildFiles (juce::File::findFiles, false, "*.sgfn");
     files.sort();
+    if (del.getNumItems() > 0 && ! files.isEmpty()) del.addSeparator();
     for (int i = 0; i < files.size(); ++i) { user.addItem (1000 + i, files[i].getFileNameWithoutExtension()); del.addItem (3000 + i, files[i].getFileNameWithoutExtension()); }
     if (files.isEmpty()) user.addItem (-1, "(no saved functions yet - use Save)", false);
     m.addSubMenu ("User", user);
-    if (! files.isEmpty()) m.addSubMenu ("Delete", del);
+    m.addSubMenu ("Delete", del, del.getNumItems() > 0);
+    if (! hidden.isEmpty()) m.addItem (2, "Restore factory presets (" + juce::String (hidden.size()) + " hidden)");
     juce::Component::SafePointer<MsegEditor> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetBtn), [safe, files, names] (int r)
     {
         if (! safe || r <= 0) return;
+        if (r == 2) { hiddenfactory::restore ("FunctionPresets"); return; }
+        if (r >= 5000) { hiddenfactory::confirmHide (*safe.getComponent(), "FunctionPresets", juce::StringArray (juce::String (names[(size_t) (r - 5000)]))); return; }
         if (r >= 3000) { trashUserPreset (*safe.getComponent(), files[r - 3000]); return; }
         if (r >= 1000) { safe->loadPreset (files[r - 1000]); return; }
         safe->presetName = names[(size_t) (r - 100)];
@@ -388,12 +399,13 @@ void MsegEditor::paint (juce::Graphics& g)
 {
     g.fillAll (col::bg);
     auto t = headArea.reduced (16, 0);
+    t.setRight(juce::jmax(t.getX(),modulePresetsButton.getX()-6));
     g.setColour (accent); g.fillRect (t.getX(), t.getY() + 12, 4, t.getHeight() - 24);
     g.setColour (col::text); g.setFont (uiFont (19.0f, true));
     g.drawText ("MSEG  -  FUNCTION", t.withTrimmedLeft (14).removeFromTop (t.getHeight() / 2 + 6).withTrimmedTop (6), juce::Justification::bottomLeft);
     g.setColour (col::textDim); g.setFont (uiFont (12.5f));
     juce::String sub ("up to 72 breakpoints  -  click adds, double-click deletes, drag the round handles to bend, Ctrl-drag selects, right-click a point to set the sustain");
-    g.drawText (sub, t.withTrimmedLeft (14).removeFromBottom (t.getHeight() / 2 - 4), juce::Justification::topLeft);
+    g.drawFittedText(sub,t.withTrimmedLeft(14).removeFromBottom(t.getHeight()/2-4),juce::Justification::topLeft,1,.65f);
     g.setColour (col::outline); g.drawHorizontalLine (toolArea.getBottom() + 2, (float) toolArea.getX(), (float) toolArea.getRight());
 }
 
@@ -421,6 +433,11 @@ void MsegEditor::resized()
     shiftR.setBounds (t.removeFromLeft (30).reduced (1, 2));
     x2Btn.setBounds (t.removeFromLeft (40).reduced (1, 2));
     t.removeFromLeft (10);
+    if (t.getWidth() < 326 + 6 * 64)
+    {
+        t = r.removeFromTop (32);
+        toolArea = toolArea.getUnion(t);
+    }
     copyBtn.setBounds (t.removeFromRight (56).reduced (1, 2));
     pasteBtn.setBounds (t.removeFromRight (56).reduced (1, 2));
     saveBtn.setBounds (t.removeFromRight (56).reduced (1, 2));
@@ -429,7 +446,7 @@ void MsegEditor::resized()
     const int sw = juce::jmin (78, t.getWidth() / 6);
     for (auto& b : shapeBtns) b.setBounds (t.removeFromLeft (sw).reduced (1, 2));
     r.removeFromTop (8);
-    panel.setBounds (r.removeFromBottom (juce::jlimit (120, juce::jmax (120, r.getHeight() / 2), panel.idealHeight (r.getWidth()))));
+    panel.setBounds (r.removeFromBottom (productlayout::fittedPanelHeight(r.getHeight(), panel.idealHeight(r.getWidth()))));
     r.removeFromBottom (8);
     view.setBounds (r);
 }

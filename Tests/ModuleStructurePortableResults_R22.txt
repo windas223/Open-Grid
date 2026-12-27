@@ -1,0 +1,8 @@
+Product geometry tests passed
+Module Control Policy: disconnected/connected/re-disconnected, SVF, unrelated controls, internal FM: PASS
+Toolbar budgets PASS, 900..1920 px, 600 px minimum height (100/150/200% toolbar math)
+Step Sequencer external clock, gate duration, glide and Run passed
+Scale mask, 15,360 Scale Quantize inputs and 1,080 clocked sequencer patterns passed
+Module registry: 496 IDs; 468 direct DSP smoke runs, 28 skipped context; 0 nonfinite or process failures.
+54 direct/typed fixture silent candidates (not proven defects), 47 became active with typed fixture.
+Windows native UI and application build: NOT RUN.

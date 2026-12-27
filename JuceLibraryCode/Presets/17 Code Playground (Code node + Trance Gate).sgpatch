@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<SpectraGridPatch version="1" name="Code Playground (Code node + Trance Gate)">
+  <Settings voices="8" mode="0" glide="0.0" bend="2.0" mpe="0" mpeBend="48.0"
+            block="32" threads="-1" mt="1" guard="1"/>
+  <Node id="1" type="script" x="0.0" y="24.0" global="0">
+    <P n="Fold" v="1.5"/>
+    <P n="Tone" v="0.5"/>
+    <P n="Wave" v="0.0"/>
+    <Extra key="pvals" data="12....v+....7C....."/>
+    <ExtraS key="pnames" value="Fold&#10;Tone&#10;Wave&#10;"/>
+    <ExtraS key="source" value="// Spectra Script - your own DSP, compiled while you type.&#10;// Runs every sample, per voice and channel. Ctrl+Space = autocomplete, F5 = apply.&#10;@name &quot;My Osc&quot;&#10;in  pitch Pitch          // unconnected = note pitch&#10;in  gate  Gate           // unconnected = note gate&#10;in  audio In&#10;out audio Out&#10;out mod   Env&#10;param Fold   0 8 1.5&#10;param Tone   0 1 0.5&#10;choice Wave &quot;Sine&quot; &quot;Triangle&quot; &quot;Saw&quot;&#10;ui knob Fold&#10;ui scope Out&#10;ui meter env&#10;var phase, env, lp;&#10;&#10;@sample&#10;phase = wrap(phase + mtof(Pitch) / srate);&#10;osc = Wave == 0 ? sin(twopi * phase) : Wave == 1 ? tri(phase) : saw(phase);&#10;env += ((Gate &gt; 0) - env) * (Gate &gt; 0 ? 0.004 : 0.0006);&#10;y = fold((osc + In) * (1 + Fold)) * env;&#10;lp += (y - lp) * (0.02 + Tone * 0.9);   // one-pole tone control&#10;Out = lp * 0.6;&#10;Env = env;&#10;"/>
+  </Node>
+  <Node id="2" type="trance_gate" x="236.0" y="0.0" global="1">
+    <P n="Steps" v="16.0"/>
+    <P n="Rate" v="2.0"/>
+    <P n="Attack" v="1.5"/>
+    <P n="Length" v="0.800000011920929"/>
+    <P n="Release" v="12.0"/>
+    <P n="Depth" v="1.0"/>
+    <P n="Swing" v="0.0"/>
+    <P n="Stereo" v="0.0"/>
+    <P n="Mix" v="1.0"/>
+    <P n="Sync" v="0.0"/>
+    <P n="Step 1" v="1.0"/>
+    <P n="Step 2" v="0.0"/>
+    <P n="Step 3" v="1.0"/>
+    <P n="Step 4" v="1.0"/>
+    <P n="Step 5" v="0.0"/>
+    <P n="Step 6" v="1.0"/>
+    <P n="Step 7" v="1.0"/>
+    <P n="Step 8" v="0.0"/>
+    <P n="Step 9" v="1.0"/>
+    <P n="Step 10" v="0.0"/>
+    <P n="Step 11" v="1.0"/>
+    <P n="Step 12" v="1.0"/>
+    <P n="Step 13" v="0.0"/>
+    <P n="Step 14" v="1.0"/>
+    <P n="Step 15" v="0.0"/>
+    <P n="Step 16" v="1.0"/>
+    <P n="Step 17" v="1.0"/>
+    <P n="Step 18" v="0.0"/>
+    <P n="Step 19" v="1.0"/>
+    <P n="Step 20" v="1.0"/>
+    <P n="Step 21" v="0.0"/>
+    <P n="Step 22" v="1.0"/>
+    <P n="Step 23" v="1.0"/>
+    <P n="Step 24" v="0.0"/>
+    <P n="Step 25" v="1.0"/>
+    <P n="Step 26" v="0.0"/>
+    <P n="Step 27" v="1.0"/>
+    <P n="Step 28" v="1.0"/>
+    <P n="Step 29" v="0.0"/>
+    <P n="Step 30" v="1.0"/>
+    <P n="Step 31" v="0.0"/>
+    <P n="Step 32" v="1.0"/>
+  </Node>
+  <Node id="3" type="reverb" x="472.0" y="60.0" global="1">
+    <P n="Predelay" v="15.0"/>
+    <P n="Size" v="1.0"/>
+    <P n="Decay" v="2.5"/>
+    <P n="Damping" v="0.449999988079071"/>
+    <P n="Unused" v="0.0"/>
+    <P n="Mix" v="0.300000011920929"/>
+    <P n="Width" v="1.0"/>
+    <P n="Modulation" v="0.300000011920929"/>
+    <P n="Low Cut" v="80.0"/>
+  </Node>
+  <Node id="4" type="audio_out" x="708.0" y="84.0" global="1">
+    <P n="Gain" v="-6.0"/>
+  </Node>
+  <Cable s="1" sp="0" d="2" dp="0"/>
+  <Cable s="2" sp="0" d="3" dp="0"/>
+  <Cable s="3" sp="0" d="4" dp="0"/>
+  <SGPanel w="944" h="484" bg="ff15181e" title="Code Playground (Code node + Trance Gate)"
+           next="16">
+    <W id="1" t="6" x="16" y="64" w="216" h="128" label="Trance Gate"
+       col="ff9c88ff" sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0"
+       b1m="0" b1n="-1" b1p="0"/>
+    <W id="2" t="0" x="24" y="92" w="50" h="92" label="Depth" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="2" b0p="5" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="3" t="0" x="74" y="92" w="50" h="92" label="Mix" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="2" b0p="8" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="4" t="0" x="124" y="92" w="50" h="92" label="Steps" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="2" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="5" t="0" x="174" y="92" w="50" h="92" label="Attack" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="2" b0p="2" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="6" t="6" x="248" y="64" w="216" h="128" label="Reverb" col="ff9c88ff"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="7" t="0" x="256" y="92" w="50" h="92" label="Decay" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="3" b0p="2" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="8" t="0" x="306" y="92" w="50" h="92" label="Predelay" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="3" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="9" t="0" x="356" y="92" w="50" h="92" label="Size" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="3" b0p="1" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="10" t="0" x="406" y="92" w="50" h="92" label="Damping" col="ff9c88ff"
+       sv="1" b0k="2" b0m="0" b0n="3" b0p="3" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="11" t="4" x="16" y="208" w="220" h="160" label="Perform"
+       col="ff9c88ff" sv="1" b0k="1" b0m="0" b0n="-1" b0p="0" b1k="1"
+       b1m="1" b1n="-1" b1p="0"/>
+    <W id="12" t="7" x="252" y="208" w="644" h="160" label="OUTPUT"
+       col="ff4fd1c5" sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0"
+       b1m="0" b1n="-1" b1p="0"/>
+    <W id="13" t="9" x="910" y="208" w="18" h="160" label="" col="ff4fd1c5"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+    <W id="14" t="5" x="16" y="14" w="520" h="36" label="CODE PLAYGROUND (CODE NODE + TRANCE GATE)"
+       col="ffd8dde4" sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0"
+       b1m="0" b1n="-1" b1p="0"/>
+    <W id="15" t="8" x="16" y="384" w="912" h="84" label="" col="ff4fd1c5"
+       sv="1" b0k="0" b0m="0" b0n="-1" b0p="0" b1k="0" b1m="0" b1n="-1"
+       b1p="0"/>
+  </SGPanel>
+</SpectraGridPatch>

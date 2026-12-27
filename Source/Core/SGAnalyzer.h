@@ -520,7 +520,7 @@ private:
         if (bv <= 0) return;
         const double f0 = kb * (double) sr / N;
         double h[13] {}, total = 0, refP = 0;
-        std::vector<uint8_t> used ((size_t) N / 2 + 1, 0);
+        std::vector<uint8_t> used ((size_t) N / 2 + 1, uint8_t{0});
         for (int k = 0; k < 6; ++k) used[(size_t) k] = 1;
         for (int k = std::max (1, kb - 4); k <= std::min (N / 2, kb + 4); ++k) refP += std::norm (X[(size_t) k]) * sc * sc;
         for (int hn = 1; hn <= 12; ++hn)

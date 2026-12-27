@@ -762,7 +762,7 @@ public:
     }
     void resized() override
     {
-        if (created && ! inResize) guarded (inst.fault, [&] { inst.gui->set_size (inst.plugin, (uint32_t) getWidth(), (uint32_t) getHeight()); });
+        if (created && ! inResize && isResizable()) guarded (inst.fault, [&] { inst.gui->set_size (inst.plugin, (uint32_t) getWidth(), (uint32_t) getHeight()); });
     }
 private:
     void timerCallback() override
@@ -787,6 +787,7 @@ private:
             uint32_t width = 0, height = 0;
             if (inst.gui->get_size (inst.plugin, &width, &height) && width > 0 && height > 0)
             { inResize = true; setSize ((int) width, (int) height); inResize = false; }
+            setResizable (inst.gui->can_resize != nullptr && inst.gui->can_resize (inst.plugin), false);
             ok = inst.gui->set_parent (inst.plugin, &w);
             if (ok) inst.gui->show (inst.plugin);
         });

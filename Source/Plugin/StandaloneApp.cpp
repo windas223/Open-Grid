@@ -12,10 +12,31 @@
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #include "HostedPlugin.h"
 #include "../UI/Theme.h"
+#if !SG_EMBEDDED_PATCH
+#include "../UI/AutomatedQA.h"
+#include "PluginProcessor.h"
+#endif
 
 namespace sgapp
 {
 using namespace juce;
+
+// Explicitly intercept the native title-bar close action before JUCE's default
+// StandaloneFilterWindow handler can terminate the application.
+class OpenGridStandaloneWindow final : public StandaloneFilterWindow
+{
+public:
+    using StandaloneFilterWindow::StandaloneFilterWindow;
+    void closeButtonPressed() override
+    {
+       #if !SG_EMBEDDED_PATCH
+        if (auto* app = JUCEApplicationBase::getInstance())
+            app->systemRequestedQuit();
+       #else
+        StandaloneFilterWindow::closeButtonPressed();
+       #endif
+    }
+};
 
 class SpectraStandaloneApp final : public JUCEApplication
 {
@@ -57,6 +78,15 @@ public:
 
     void initialise (const String& commandLine) override
     {
+       #if !SG_EMBEDDED_PATCH
+        if (getCommandLineParameterArray().contains("--sg-qa"))
+        {
+            // Register the same production modules without opening a device or window.
+            SpectraGridProcessor processor;
+            setApplicationReturnValue(sgui::AutomatedQA::runChild(getCommandLineParameterArray(), processor));
+            quit(); return;
+        }
+       #endif
         if (sghost::PluginHost::isScannerCommandLine (commandLine))
         {
             // scanner helper: no window, no audio device - examine one plugin and quit
@@ -66,7 +96,7 @@ public:
         }
         sghost::PluginHost::recordScannerExecutable (File::getSpecialLocation (File::currentExecutableFile));
         if (Desktop::getInstance().getDisplays().displays.isEmpty()) { pluginHolder = createPluginHolder(); return; }
-        mainWindow = std::make_unique<StandaloneFilterWindow> (getApplicationName(),
+        mainWindow = std::make_unique<OpenGridStandaloneWindow> (getApplicationName(),
                                                                sgui::col::bg,
                                                                createPluginHolder());
         mainWindow->setVisible (true);
@@ -84,6 +114,46 @@ public:
 
     void systemRequestedQuit() override
     {
+       #if !SG_EMBEDDED_PATCH
+        if (mainWindow != nullptr && !quitConfirmed)
+        {
+            if (quitPromptOpen) return;
+            quitPromptOpen = true;
+            auto* dialog = new AlertWindow ("Quit Open Grid", "Do you want to quit Open Grid?",
+                                            MessageBoxIconType::NoIcon, mainWindow.get());
+            dialog->addButton ("Yes", 1);
+            dialog->addButton ("No", 0, KeyPress (KeyPress::escapeKey), KeyPress (KeyPress::returnKey));
+            if (auto* yes = dialog->getButton ("Yes"))
+            {
+                yes->setColour (TextButton::buttonColourId, Colour (0xffb83240));
+                yes->setColour (TextButton::textColourOffId, Colours::white);
+            }
+            if (auto* no = dialog->getButton ("No"))
+            {
+                no->setColour (TextButton::buttonColourId, Colour (0xff21864c));
+                no->setColour (TextButton::textColourOffId, Colours::white);
+            }
+            dialog->enterModalState (true, ModalCallbackFunction::create ([] (int result)
+            {
+                if (auto* app = dynamic_cast<SpectraStandaloneApp*> (JUCEApplicationBase::getInstance()))
+                {
+                    app->quitPromptOpen = false;
+                    if (result == 1)
+                    {
+                        app->quitConfirmed = true;
+                        // Allow the confirmation modal to finish before cancelling other modals.
+                        MessageManager::callAsync ([]
+                        {
+                            if (auto* current = JUCEApplicationBase::getInstance())
+                                current->systemRequestedQuit();
+                        });
+                    }
+                }
+            }), true);
+            if (auto* no = dialog->getButton ("No")) no->grabKeyboardFocus();
+            return;
+        }
+       #endif
         if (pluginHolder != nullptr) pluginHolder->savePluginState();
         if (mainWindow != nullptr) mainWindow->pluginHolder->savePluginState();
         if (ModalComponentManager::getInstance()->cancelAllModalComponents())
@@ -93,6 +163,10 @@ public:
     }
 
 private:
+   #if !SG_EMBEDDED_PATCH
+    bool quitPromptOpen = false;
+    bool quitConfirmed = false;
+   #endif
     ApplicationProperties appProperties;
     std::unique_ptr<StandaloneFilterWindow> mainWindow;
     std::unique_ptr<StandalonePluginHolder> pluginHolder;

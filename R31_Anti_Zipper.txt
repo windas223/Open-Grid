@@ -1,0 +1,4 @@
+R31 shared 1.5 ms parameter ramp (initial integration)
+FP64 linear ramp, sample-rate dependent, retarget from current, discrete bypass.
+Node blockStart and unison use the shared ramp; QA Rig supplies actual block size.
+Audio In and Sidechain In consume exact sample values. Existing smoothStart/End consumers receive new endpoints but can interpolate over the entire block, not exact 1.5 ms. Raw p() consumers remain unchanged; full module migration, double smoothing audit, audio-rate modulation audit and SIMD are pending. Exporter copies shared core and rejects older source roots. No host automation timing changes. Native Windows/JUCE build and full QA not run. No QA threshold changes.

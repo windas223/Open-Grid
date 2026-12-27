@@ -21,8 +21,7 @@ bool isAudioFile (const juce::String& path);
 bool loadFileIntoNode (SpectraGridProcessor& proc, int nodeId, const juce::File& f);
 // v36 per-module randomisation (engine: Core/SGRandomize.h). State per module: amount, smart ranges, seed, locks,
 // and the states before / after the last random step (for Morph). All steps are undoable.
-struct RandomState { float amount = 1.0f; bool smart = true; uint32_t seed = 0; std::vector<uint8_t> locked; std::vector<float> before, after; };
-RandomState& randomStateFor (int nodeId);
+RandomState& randomStateFor (SpectraGridProcessor& proc, int nodeId);
 bool randomizeModuleParams (SpectraGridProcessor& proc, int nodeId, bool newSeed = true);
 bool morphRandom (SpectraGridProcessor& proc, int nodeId, float t);
 void showRandomMenu (SpectraGridProcessor& proc, int nodeId, juce::Component* target, std::function<void()> onChange);
@@ -92,6 +91,7 @@ private:
     void paintListBoxItem (int, juce::Graphics&, int, int, bool) override;
     void selectedRowsChanged (int) override;
     void listBoxItemDoubleClicked (int, const juce::MouseEvent&) override;
+    void deleteKeyPressed (int) override { deleteSelected(); }      // v29.27: the list itself gets Delete first
     void drawVisual (juce::Graphics&, juce::Rectangle<float>);
     juce::String formatParam (int index, float v) const;
     ZoomListBox list { "Module presets", this };
@@ -193,6 +193,9 @@ public:
     void filesDropped (const juce::StringArray&, int, int) override;
 private:
     bool dropHover = false;
+    int editorBodyTop = 54;
+    int editorHeaderHeight = 34;
+    juce::Rectangle<int> curveWorkspace() const;
     void timerCallback() override;
     void pushCurve();
     void loadAudio();
@@ -230,6 +233,8 @@ private:
     float lastDrawCx = -1.0f, lastDrawV = 0.0f;
 public:
     // for tests
+    void auditLayout(juce::XmlElement& result, juce::Rectangle<int>* plot=nullptr) const;
+    void auditStepBindings(juce::XmlElement& test);
     juce::Rectangle<float> responseArea() const { return responsePlot(); }
     void setDrawRez (bool r) { drawRez = r; drawFilterBtn.setToggleState (! r, juce::dontSendNotification); drawRezBtn.setToggleState (r, juce::dontSendNotification); }
 private:
@@ -338,6 +343,7 @@ private:
     juce::Rectangle<float> stepArea() const;
     void drawSteps (juce::Graphics&);
     void editSteps (juce::Point<float>, bool start, bool erase);
+    bool testingSteps=false;
     juce::ComboBox stepCountBox, stepRateBox, stepClockBox;
     int stepLane = 0, previousDrawStep = -1;
     float previousDrawValue = 0.0f;
@@ -360,6 +366,12 @@ private:
     juce::Rectangle<float> badgeBpm, badgeKey, badgeFormant;   // v54: tempo / key / formant badges in the top button row
     // v48 live formant view: the sample's average spectrum (log bands), computed once per sample
     std::vector<float> formantSpectrum; uint64_t formantSpectrumFor = 0;
+    std::unique_ptr<juce::Component> melodya;
+    juce::File transcribedMidi;
+    std::weak_ptr<const sg::SampleData> transcribedSource;
+    unsigned transcriptionGeneration = 0;
+    bool transcriptionBusy = false;
+    juce::TextButton transcribeTab { "Transcribe to MIDI" };
     juce::TextButton sampleRenderBtn { "Render / Drag" };
     juce::File renderedSamplerFile;
     bool samplerRenderBusy = false;
@@ -375,7 +387,7 @@ private:
         std::function<void()> onDrag; bool fired = false;
         void mouseDown (const juce::MouseEvent&) override { fired = false; }
         void mouseDrag (const juce::MouseEvent& e) override { if (! fired && e.getDistanceFromDragStart() > 5 && onDrag) { fired = true; onDrag(); } }
-    } renderDrag;
+    } renderDrag, midiDrag;
     // pencil: draw on the sample (top lane = left, bottom = right, Alt = both); applied on mouse up (undoable)
     std::vector<juce::Point<float>> pencilStroke;
     bool pencilDrag = false; int pencilLane = 0;

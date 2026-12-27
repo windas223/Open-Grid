@@ -40,12 +40,13 @@ public:
     void beginBlock (const GlobalInfo&) override { pattern = pub.acquire(); }
     void process (const Ctx& c, const float* const* in, float* const* out) override;
     void collectGarbage() override { pub.collect(); }
-    bool interceptsHostNotes() const override { const int m = pi (pPlay); return pi (pOutput) == 0 && (m == 2 || m == 3); }
+    bool interceptsHostNotes() const override { const int m = pi (pPlay); return (connectedIns.load (std::memory_order_relaxed) & 1u) && pi (pOutput) == 0 && (m == 2 || m == 3); }
     void saveExtra (ExtraData&) const override;
     void loadExtra (const ExtraData&) override;
 
     // UI thread
     const SeqPattern& getPattern() const { return ui; }
+    uint64_t patternRevision() const noexcept { return uiRevision; } // message thread
     void setPattern (const SeqPattern& p);
     float uiPlayhead() const { return head.load(); }        // beats inside pattern, -1 when stopped
     float gridBeats() const noexcept;                        // step length in beats
@@ -81,6 +82,7 @@ private:
     struct Pending { int pitch; float vel; int delay; int len; float mid=0,end=0; };
     std::vector<Pending> pending;   // strum / ratchet / humanize delays
     std::array<int, 16> heldScratch {};
+    uint64_t uiRevision = 0;
 };
 
 } // namespace sg

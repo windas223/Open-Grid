@@ -843,7 +843,7 @@ void OscEditor::resized()
     // parameters, in a strip across the bottom so the right side is not left empty
     const int pw = juce::jlimit (300, 520, r.getWidth() * 38 / 100);
     panel.cellW = juce::jmax (64, (pw - 12) / 5);
-    if (panel.idealHeight (pw) < r.getHeight() * 45 / 100)
+    if (panel.idealHeight (pw) < r.getHeight() * 76 / 100)
     {
         panel.cellW = 80;
         panel.setBounds (r.removeFromBottom (juce::jmin (r.getHeight() / 3, panel.idealHeight (r.getWidth()))));

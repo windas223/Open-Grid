@@ -83,7 +83,7 @@ public:
     bool isLoaded() const noexcept { return hasPlugin; }
     juce::String getLastError() const { return lastError; }
     const juce::PluginDescription& description() const { return desc; }
-    void openEditorWindow();
+    void openEditorWindow (bool expanded = false);
     void closeEditorWindow();
     juce::StringArray parameterNames() const;
     juce::String mapName (int slot) const;

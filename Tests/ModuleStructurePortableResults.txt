@@ -1,0 +1,3 @@
+Module Control Policy: disconnected/connected/re-disconnected, SVF, unrelated controls, internal FM: PASS
+Product geometry tests passed
+1000 seeds: range, lock, discrete and determinism tests passed

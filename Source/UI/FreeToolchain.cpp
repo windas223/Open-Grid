@@ -106,7 +106,7 @@ static void scanRoot (const juce::File& root, Tools& t)
     if (! t.ninja.existsAsFile())
         if (auto n = root.getChildFile ("ninja/ninja" + exe); n.existsAsFile()) t.ninja = n;
     if (! t.hasClapSdk())
-        if (auto c = root.getChildFile ("clap-juce-extensions"); c.getChildFile ("CMakeLists.txt").existsAsFile()) t.clapExt = c;
+        if (auto c = root.getChildFile ("clap-juce-extensions"); Tools::validClapSdk (c)) t.clapExt = c;
 }
 
 static juce::CriticalSection& cacheLock() { static juce::CriticalSection c; return c; }
@@ -119,6 +119,9 @@ const Tools& tools()
     if (! cacheValid())
     {
         Tools t;
+        const auto sdk = juce::SystemStats::getEnvironmentVariable ("SG_CLAP_EXTENSIONS", {}).trim().unquoted();
+        if (juce::File::isAbsolutePath (sdk) && Tools::validClapSdk (juce::File (sdk)))
+            t.clapExt = juce::File (sdk);
         for (auto& r : candidateRoots()) if (r.isDirectory()) scanRoot (r, t);
        #if JUCE_WINDOWS
         const auto path = juce::SystemStats::getEnvironmentVariable ("PATH", {});
@@ -188,12 +191,10 @@ juce::StringArray sharedLibraryArgs (const Tools& t, bool userCode)
 
 //==============================================================================
 // installer
-static Installer* gInstaller = nullptr;
-
 Installer& Installer::get()
 {
-    if (gInstaller == nullptr) gInstaller = new Installer();
-    return *gInstaller;
+    static auto* instance = new Installer();
+    return *instance;
 }
 
 Installer::Installer() : juce::Thread ("SG toolchain installer")
@@ -212,7 +213,6 @@ Installer::~Installer()
 {
     signalThreadShouldExit();
     stopThread (15000);
-    gInstaller = nullptr;
 }
 
 void Installer::log (const juce::String& s) { const juce::ScopedLock sl (lock); pending.add (s); }
@@ -221,14 +221,27 @@ juce::String Installer::getStage() const { const juce::ScopedLock sl (lock); ret
 void Installer::drainLog (juce::StringArray& dest) { const juce::ScopedLock sl (lock); dest.addArray (pending); pending.clear(); }
 juce::Array<Installer::Component> Installer::getComponents() const { const juce::ScopedLock sl (lock); return comps; }
 
-void Installer::startJob (const std::function<void()>& setup)
+bool Installer::startJob (const std::function<void()>& setup)
 {
-    if (state.load() == State::Running) return;
+    const juce::ScopedLock guard (jobLock);
+    if (state.load() == State::Running) return false;
     stopThread (2000);                       // the previous job's thread has returned already
     setup();
     progress = 0;
     state.store (State::Running);
-    startThread (juce::Thread::Priority::low);
+    if (! startThread (juce::Thread::Priority::low)) state.store (State::Failed);
+    return true;
+}
+
+bool Installer::startClapDownload()
+{
+    return startJob ([this] { job = Job::Install; wantCompiler = wantBuild = false; wantClap = true; });
+}
+
+void Installer::cancelClapDownload()
+{
+    const juce::ScopedLock guard (jobLock);
+    if (job == Job::Install && wantClap && ! wantCompiler && ! wantBuild && isBusy()) cancel();
 }
 
 void Installer::checkLatest()                        { startJob ([this] { job = Job::Check; }); }
@@ -429,11 +442,13 @@ bool Installer::installClapSdk (double p0, double span)
         zip.deleteFile();
         return ok;
     };
-    // the newest commit of the main branch
     const auto head = api ("repos/free-audio/clap-juce-extensions/commits/main");
     const auto sha = head.getProperty ("sha", {}).toString();
     if (sha.length() != 40) { log ("error: could not reach GitHub for the CLAP SDK (HTTP " + juce::String (status) + ")"); return false; }
-    if (! fetch ("free-audio/clap-juce-extensions", sha, "clap-juce-extensions", p0, span * 0.4)) return false;
+    const juce::String incoming = ".clap-incoming";
+    const auto staged = root.getChildFile (incoming);
+    const auto cleanup = juce::ScopeGuard ([&] { if (staged.exists()) staged.deleteRecursively(); });
+    if (! fetch ("free-audio/clap-juce-extensions", sha, incoming, p0, span * 0.4)) return false;
 
     // submodules: paths and URLs from .gitmodules, the exact commits from the GitHub contents API (two levels deep)
     std::function<bool (const juce::String&, const juce::String&, const juce::String&, int)> subs;
@@ -451,7 +466,10 @@ bool Installer::installClapSdk (double p0, double span)
         for (int i = 0; i < paths.size() && i < urls.size(); ++i)
         {
             if (threadShouldExit()) return false;
-            auto u = urls[i].upToLastOccurrenceOf (".git", false, false);
+            if (paths[i].isEmpty() || paths[i].contains ("..") || paths[i].containsChar ('\\')
+                || paths[i].containsChar (':') || paths[i].startsWithChar ('/')) return false;
+            auto u = urls[i];
+            if (u.endsWithIgnoreCase (".git")) u = u.dropLastCharacters (4);
             if (! u.containsIgnoreCase ("github.com")) { log ("  skipped submodule " + paths[i] + " (not on GitHub)"); continue; }
             const auto subRepo = u.fromFirstOccurrenceOf ("github.com", false, true).trimCharactersAtStart ("/:");
             const auto info = api ("repos/" + ownerRepo + "/contents/" + paths[i] + "?ref=" + commit);
@@ -464,7 +482,17 @@ bool Installer::installClapSdk (double p0, double span)
         }
         return true;
     };
-    if (! subs ("free-audio/clap-juce-extensions", sha, "clap-juce-extensions", 1)) return false;
+    if (! subs ("free-audio/clap-juce-extensions", sha, incoming, 1) || threadShouldExit()) return false;
+    if (! Tools::validClapSdk (staged))
+    { log ("error: incomplete CLAP SDK or missing submodules"); return false; }
+    const auto sdk = root.getChildFile ("clap-juce-extensions");
+    const auto previous = root.getNonexistentChildFile (".clap-previous", "", false);
+    if (sdk.exists() && ! sdk.moveFileTo (previous)) return false;
+    if (! staged.moveFileTo (sdk))
+    {
+        if (previous.exists()) previous.moveFileTo (sdk);
+        return false;
+    }
     {
         const juce::ScopedLock sl (lock);
         Component c; c.id = "clap-juce-extensions"; c.title = "CLAP SDK"; c.repo = "free-audio/clap-juce-extensions";
@@ -531,7 +559,7 @@ void Installer::run()
         return;
     }
     if (! ipl.enter (200)) { log ("error: another Open Grid window or plugin is installing the toolchain right now"); return fail(); }
-    if (! onWindows() && job == Job::Install && wantClap && ! wantCompiler && ! wantBuild)
+    if (job == Job::Install && wantClap && ! wantCompiler && ! wantBuild)
     {
         // the CLAP SDK is plain source: fine on every platform
         setStage ("Installing the CLAP SDK");
@@ -640,10 +668,10 @@ void Installer::run()
 class InstallPanel : public juce::Component, private juce::Timer
 {
 public:
-    explicit InstallPanel (std::function<void()> done) : onFinished (std::move (done)), bar (Installer::get().progress)
+    InstallPanel (std::function<void()> done) : onFinished (std::move (done)), bar (Installer::get().progress)
     {
         auto& inst = Installer::get();
-        for (auto* c : std::initializer_list<juce::Component*> { &info, &compilerTg, &buildTg, &clapTg, &installBtn, &zipBtn, &removeBtn, &cancelBtn, &folderBtn, &bar, &logView })
+        for (auto* c : std::initializer_list<juce::Component*> { &info, &compilerTg, &buildTg, &installBtn, &zipBtn, &removeBtn, &cancelBtn, &folderBtn, &bar, &logView })
             addAndMakeVisible (c);
         for (auto* te : { &info, &logView })
         {
@@ -656,11 +684,9 @@ public:
         logView.setFont (monoFont (12.5f));
         compilerTg.setToggleState (true, juce::dontSendNotification);
         buildTg.setToggleState (true, juce::dontSendNotification);
-        clapTg.setToggleState (true, juce::dontSendNotification);
-        clapTg.setTooltip ("clap-juce-extensions + CLAP + clap-helpers (MIT, source, a few MB): lets BUILD make CLAP plugins. Works on every platform.");
         compilerTg.setTooltip ("Clang + LLD + libc++ for Windows (llvm-mingw). Needed for native Code nodes.");
         buildTg.setTooltip ("CMake + Ninja. Needed only by the BUILD tab (exporting plugins / standalones).");
-        installBtn.onClick = [this] { Installer::get().install (compilerTg.getToggleState(), buildTg.getToggleState(), clapTg.getToggleState()); wasRunning = true; };
+        installBtn.onClick = [this] { Installer::get().install (compilerTg.getToggleState(), buildTg.getToggleState()); wasRunning = true; };
         zipBtn.onClick = [this]
         {
             chooser = std::make_unique<juce::FileChooser> ("Choose a downloaded llvm-mingw / cmake / ninja .zip",
@@ -693,7 +719,6 @@ public:
         r.removeFromTop (8);
         compilerTg.setBounds (r.removeFromTop (24));
         buildTg.setBounds (r.removeFromTop (24));
-        clapTg.setBounds (r.removeFromTop (24));
         r.removeFromTop (8);
         auto row = r.removeFromTop (30);
         const int w = (row.getWidth() - 4 * 6) / 5;
@@ -733,7 +758,7 @@ private:
         inst.drainLog (lines);
         for (auto& l : lines) { logView.moveCaretToEnd(); logView.insertTextAtCaret (l + "\n"); }
         const bool busy = inst.isBusy();
-        for (auto* b : std::initializer_list<juce::Component*> { &installBtn, &zipBtn, &removeBtn, &compilerTg, &buildTg, &clapTg }) b->setEnabled (! busy);
+        for (auto* b : std::initializer_list<juce::Component*> { &installBtn, &zipBtn, &removeBtn, &compilerTg, &buildTg }) b->setEnabled (! busy);
         cancelBtn.setEnabled (busy && ! checking);
         installBtn.setButtonText (tools().hasCompiler() ? "Update / reinstall" : "Download and install");
         if (! busy && (wasRunning || checking))
@@ -748,8 +773,7 @@ private:
     std::function<void()> onFinished;
     juce::TextEditor info, logView;
     juce::ToggleButton compilerTg { "C++ compiler: LLVM Clang (llvm-mingw) - for Code nodes" },
-                       buildTg    { "BUILD tools: CMake + Ninja - for exporting plugins / standalones" },
-                       clapTg     { "CLAP SDK - BUILD can also make CLAP plugins" };
+                       buildTg    { "BUILD tools: CMake + Ninja - for exporting plugins / standalones" };
     juce::TextButton installBtn { "Download and install" }, zipBtn { "Install from .zip..." }, removeBtn { "Remove" },
                      cancelBtn { "Cancel" }, folderBtn { "Open folder" };
     juce::ProgressBar bar;

@@ -7,6 +7,8 @@
 #include <map>
 #include <optional>
 
+namespace sgui { struct RandomState { float amount = 1.0f; bool smart = true; uint32_t seed = 0; std::vector<uint8_t> locked; std::vector<float> before, after; }; }
+
 class SpectraGridProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
@@ -35,6 +37,7 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     // ---- patch editing API (message thread). Lock patchLock around direct patch access.
+    std::map<int, sgui::RandomState> moduleRandomStates;
     sg::Engine engine;
     sg::Patch patch;
     mutable juce::CriticalSection patchLock;
@@ -90,6 +93,7 @@ public:
     int getHistoryRestoreVersion() const { return historyRestoreVersion.load(); }
 
     juce::String patchToString();
+    juce::String productPatchToString (const juce::String& panelXml = {});
     bool patchFromString (const juce::String& xml);
     bool savePatchFile (const juce::File& f);
     bool loadPatchFile (const juce::File& f);
@@ -114,6 +118,7 @@ public:
     // resets every module (kills feedback runaways, delay / reverb tails and hung notes).
     void setPaused (bool p);
     bool isPausedNow() const noexcept { return pausedFlag.load(); }
+    std::atomic<float> productOutputPeak { 0.0f };
     float getMasterDb() const noexcept { return masterParam ? masterParam->load() : 0.0f; }
     std::atomic<bool> needsArrange { false };   // set by templates: editor tidies the layout
 

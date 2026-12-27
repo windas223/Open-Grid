@@ -2,6 +2,7 @@
 //  Spectra Grid - Sequencer / arpeggiator, Cross Mod, AM, Ring Mod
 // =============================================================================
 #include "SGSequencer.h"
+#include "SGMusicalScale.h"
 #include "SGGenerative.h"
 #include "SGChronoflow.h"
 #include "SGOscTools.h"
@@ -18,7 +19,6 @@ NodeSpec mk (std::string id, std::string name, Category cat, std::string help = 
 
 const float kGridBeats[] = { 1.0f, 0.5f, 0.25f, 0.125f, 1.0f / 3.0f, 1.0f / 6.0f, 1.0f / 12.0f, 0.0625f };
 const float kSpeeds[] = { 0.25f, 0.5f, 1.0f, 2.0f, 4.0f };
-const uint16_t kScaleMasks[] = { 0xFFF, 0xAB5, 0x5AD, 0x295, 0x4A9, 0x6AD, 0x5B5, 0x9AD, 0x6B5, 0x555 };
 const std::vector<std::vector<int>> kChords = { { 0 }, { 0, 12 }, { 0, 7 }, { 0, 4, 7 }, { 0, 3, 7 }, { 0, 5, 7 }, { 0, 4, 7, 11 }, { 0, 3, 7, 10 }, { 0, 7, 12 } };
 }
 
@@ -91,21 +91,12 @@ void SequencerNode::setPattern (const SeqPattern& p)
 {
     ui = p; ui.sortNotes();
     pub.publish (std::make_unique<SeqPattern> (ui));
+    ++uiRevision;
 }
 
 int SequencerNode::quantize (int pitch) const noexcept
 {
-    const uint16_t m = kScaleMasks[std::clamp (pi (pScale), 0, 9)];
-    if (m == 0xFFF) return pitch;
-    const int root = pi (pRoot);
-    for (int d = 0; d <= 6; ++d)
-        for (int sgn : { -1, 1 })
-        {
-            const int cand = pitch + sgn * d;
-            const int deg = ((cand - root) % 12 + 12) % 12;
-            if ((m >> (11 - deg)) & 1) return cand;
-        }
-    return pitch;
+    return musicalscale::quantizeMidi(pitch,pi(pScale),pi(pRoot));
 }
 
 void SequencerNode::noteOnOut (int pitch, float vel, int samplesUntilOff, const Ctx& c, int offset, float mid, float end)
@@ -199,6 +190,8 @@ void SequencerNode::process (const Ctx& c, const float* const* in, float* const*
     const double bps = bpm * speed / (60.0 * c.sr);
     const int mode = pi (pPlay), outputMode = pi (pOutput), direction = pi (pDirection);
     const bool external = mode == 4;
+    const auto wires = connectedIns.load (std::memory_order_relaxed);
+    const bool armed = external ? (wires & 2u) != 0 : (wires & 1u) != 0;
     const bool oneShot = pi (pRepeat) == 1;
     const int pulseLength = (int) (0.002 * c.sr) + 1;
     const double hostBeat = std::isfinite (g.ppq) ? std::clamp (g.ppq, -1.0e9, 1.0e9) * speed : 0.0;
@@ -253,7 +246,7 @@ void SequencerNode::process (const Ctx& c, const float* const* in, float* const*
     float playhead = -1.0f;
     for (int i = 0; i < c.n; ++i)
     {
-        const bool run = SG_IN (0, 0)[i] > 0.0f && (mode == 0 ? g.playing : mode == 2 || mode == 3 ? g.numHeld > 0 : true);
+        const bool run = armed && (!(wires & 1u) || SG_IN (0, 0)[i] > 0.0f) && (mode == 0 ? g.playing : mode == 2 || mode == 3 ? g.numHeld > 0 : true);
         const bool clock = SG_IN (1, 0)[i] > 0.0f;
         const bool reset = SG_IN (2, 0)[i] > 0.0f;
         const bool restart = reset && ! previousReset;
@@ -327,6 +320,11 @@ void SequencerNode::process (const Ctx& c, const float* const* in, float* const*
                 pending.erase (pending.begin() + j);
             }
             else ++j;
+        }
+        if (!run || !hasStep)
+        {
+            for (int j=0; j<6; ++j) SG_OUT(j, 0)[i] = 0.f;
+            continue;
         }
         SG_OUT (0, 0)[i] = std::clamp(outPitch+gen::curve(float(bendAge)/bendLength,bendMid,bendEnd),0.f,127.f);
         if(bendAge<bendLength) ++bendAge;
@@ -587,7 +585,7 @@ struct GenerativeNode : Node {
     static int resolve(const std::string& id) { const char* ids[]={"gen_pulse_weave","gen_luck_gate","gen_weightless_dice","gen_cycle_key","gen_accent_bloom","gen_drift_walk","gen_chaos_seed","gen_tonic_spark","gen_root_journey","gen_organic_flow","gen_phase_journey","gen_memory_latch","gen_pattern_fern","gen_meter_braid","gen_echo_pulse","gen_grace_spark","gen_rhythm_prism","gen_pulse_mutation","gen_context_luck","gen_bias_orbit","gen_event_trail","gen_cell_bloom","gen_motif_drift","gen_chord_compass","gen_scale_harbor","gen_answer_line","gen_bass_atlas","gen_voice_thread","gen_motif_vault","gen_pitch_ribbon","gen_gesture_tide","gen_patch_compass"}; for(int i=0;i<32;++i) if(id==ids[i]) return i; return 0; }
     const int algorithm;
     uint32_t step=0; bool clock=false,reset=false; float value=0,gate=0,memory=0; uint32_t cells=1; std::array<float,64> history{};
-    void prepare(float sr) override { Node::prepare(sr); step=0;clock=reset=false;value=gate=memory=0; }
+    void prepare(float sampleRate) override { Node::prepare(sampleRate); step=0;clock=reset=false;value=gate=memory=0; }
     void process(const Ctx& c,const float* const* in,float* const* out) override {
         const int kind=algorithm, length=std::clamp(pi(1),1,64); const float amount=p(2);
         for(int i=0;i<c.n;++i){ bool clk=SG_IN(0,0)[i]>0, rst=SG_IN(1,0)[i]>0;
@@ -617,16 +615,16 @@ struct GenerativeNode : Node {
                 case 19: value=std::pow(u, .25f+amount*3.75f);break;
                 case 20: value=history[step%length];history[step%length]=SG_IN(3,0)[i];break;
                 case 21: cells=(cells<<1)^(cells|(cells>>1));if(!cells)cells=1;value=float((cells>>(step%32))&1u);gate=value;break;
-                case 22: {constexpr int t[]={0,4,7,4,0,7,4,12};value=60+pi(3)+t[(step+(u<amount?1:0))%8];break;}
-                case 23: {constexpr int t[]={0,5,7,0};value=60+pi(3)+t[(step/length)%4];break;}
-                case 24: {float x=SG_IN(3,0)[i];int root=60+pi(3);int best=root;float d=1e9f;for(int o=-4;o<=4;++o)for(int t:{0,2,4,5,7,9,11}){int n=root+12*o+t;if(n>=0&&n<=127&&std::abs(x-n)<d){best=n;d=std::abs(x-n);}}value=best;break;}
-                case 25: {constexpr int t[]={7,4,0,4};value=72+pi(3)+t[step%4];break;}
-                case 26: {constexpr int t[]={0,0,5,7};value=36+pi(3)+t[(step/length)%4];break;}
-                case 27: {int root=60+pi(3);float target=memory?memory:root;float d=1e9f;for(int o=-1;o<=1;++o)for(int t:{0,4,7}){int n=root+12*o+t;float dist=std::abs(n-target)+(n==target?amount*12:0);if(dist<d){d=dist;value=n;}}break;}
+                case 22: {constexpr int t[]={0,4,7,4,0,7,4,12};value=static_cast<float>(60+pi(3)+t[(step+(u<amount?1:0))%8]);break;}
+                case 23: {constexpr int t[]={0,5,7,0};value=static_cast<float>(60+pi(3)+t[(step/length)%4]);break;}
+                case 24: {float x=SG_IN(3,0)[i];int root=60+pi(3);int best=root;float d=1e9f;for(int o=-4;o<=4;++o)for(int t:{0,2,4,5,7,9,11}){int n=root+12*o+t;if(n>=0&&n<=127&&std::abs(x-n)<d){best=n;d=std::abs(x-n);}}value=static_cast<float>(best);break;}
+                case 25: {constexpr int t[]={7,4,0,4};value=static_cast<float>(72+pi(3)+t[step%4]);break;}
+                case 26: {constexpr int t[]={0,0,5,7};value=static_cast<float>(36+pi(3)+t[(step/length)%4]);break;}
+                case 27: {int root=60+pi(3);float target=memory?memory:root;float d=1e9f;for(int o=-1;o<=1;++o)for(int t:{0,4,7}){int n=root+12*o+t;float dist=std::abs(n-target)+(n==target?amount*12:0);if(dist<d){d=dist;value=static_cast<float>(n);}}break;}
                 case 28: if(step<unsigned(length)||u<amount)history[step%length]=SG_IN(3,0)[i];value=history[step%length];break;
                 case 29: value=amount*std::sin(float(step%length)*6.2831853f/length);break;
                 case 30: value=std::sin(float(step%length)*3.14159265f/length)*amount;break;
-                case 31: value=60+pi(3);gate=step%length==0;break;
+                case 31: value=static_cast<float>(60+pi(3));gate=step%length==0;break;
                 } memory=value; ++step;
             }
             clock=clk;reset=rst;SG_OUT(0,0)[i]=value;SG_OUT(1,0)[i]=clk?gate:0;
@@ -651,7 +649,7 @@ void registerSeqModules (Registry& r)
 
     { auto s = mk ("sequencer", "Sequencer", Category::Note,
                    "Modern step sequencer / arpeggiator with a piano-roll pattern (double-click). Per-note velocity, probability, ratchets and slide; "
-                   "Swing, scale lock, chords and strum. New instances wait for rising edges at Clock. Run enables playback and Reset restarts the pattern. "
+                   "Swing, scale lock, chords and strum. New instances wait for rising edges at Clock. Run is optional with Clock and required in all other modes. Reset restarts the pattern. "
                    "Choose Host Transport, Free Run, Hold Keys or Arpeggiate for other clock sources. Output selects patch signals, MIDI, or MIDI plus grid voices.");
       s.params = { choice ("Play", { "Host Transport", "Free Run", "Hold Keys", "Arpeggiate", "External Clock" }, 4), choice ("Grid", SequencerNode::gridNames(), 2),
                    choice ("Speed", { "x1/4", "x1/2", "x1", "x2", "x4" }, 2), prm ("Swing", 0, 0.75f, 0), prmInt ("Transpose", -24, 24, 0, "st"),
@@ -663,7 +661,7 @@ void registerSeqModules (Registry& r)
                    prm ("Ratchet Decay", 0.3f, 1, 0.8f), choice ("Chord", { "Off", "Octave", "Fifth", "Major", "Minor", "Sus4", "Maj7", "Min7", "Power" }),
                    prm ("Strum", 0, 120, 0, "ms"), choice ("Key Follow", { "Off", "On" }),
                    choice ("Pattern Playback", { "Loop", "One Shot" }), prmInt("Generation Seed",0,65535,1) };
-      s.ins = { pin ("Run", SigType::Gate, -1, InMode::Replace, DefSrc::Constant, 1.0f),
+      s.ins = { pin ("Run", SigType::Gate, -1, InMode::Replace, DefSrc::Constant, 0.0f),
                 pin ("Clock", SigType::Gate), pin ("Reset", SigType::Gate) };
       s.outs = { pout ("Pitch", SigType::Pitch), pout ("Gate", SigType::Gate), pout ("Velocity", SigType::Mod), pout ("Trigger", SigType::Gate),
                  pout ("Step", SigType::Phase), pout ("Loop", SigType::Gate) };

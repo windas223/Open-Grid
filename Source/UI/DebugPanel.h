@@ -4,6 +4,8 @@
 // =============================================================================
 #pragma once
 #include "Theme.h"
+#include "AutomatedQA.h"
+#include "CompilerLogText.h"
 #include "BuildSystem.h"
 #include "../Plugin/PluginProcessor.h"
 #include <deque>
@@ -24,7 +26,7 @@ private:
 };
 
 // Read-only IDE-style text; freeze live updates while a selection is active.
-class DiagnosticText : public juce::TextEditor
+class DiagnosticText : public CompilerLogText
 {
 public:
     explicit DiagnosticText(const char* key) : settingKey(key) { zoom=juce::jlimit(.75f,3.f,(float)toolchain::settings().getDoubleValue(settingKey,1.0)); setFont(uiFont(12.f*zoom)); setMultiLine(true, true); setReadOnly(true); setScrollbarsShown(true); setCaretVisible(false); setPopupMenuEnabled(true); setColour(backgroundColourId,col::bg); setColour(outlineColourId,col::outline); setColour(textColourId,col::text); }
@@ -33,7 +35,7 @@ public:
         if (getHighlightedRegion().getLength() != 0) return;
         if (text == getText() && colour == lastColour) return;
         lastColour=colour;
-        setColour(textColourId, colour); setFont(uiFont(12.f * zoom)); const int caret=getCaretPosition(); setText(text,false); setCaretPosition(juce::jmin(caret,getTotalNumChars()));
+        setColour(textColourId, colour); setFont(uiFont(12.f * zoom)); const int caretPosition=getCaretPosition(); setText(text,false); setCaretPosition(juce::jmin(caretPosition,getTotalNumChars()));
     }
     void mouseWheelMove(const juce::MouseEvent& e,const juce::MouseWheelDetails& d) override
     { if(e.mods.isCtrlDown()||e.mods.isCommandDown()) { zoom=juce::jlimit(.75f,3.f,zoom+(d.deltaY>0?.1f:-.1f)); applyZoom(); } else juce::TextEditor::mouseWheelMove(e,d); }
@@ -47,10 +49,19 @@ private:
 class ProfilerView : public juce::Component
 {
 public:
-    explicit ProfilerView (SpectraGridProcessor& p) : proc (p) { addAndMakeVisible(details); }
+    explicit ProfilerView (SpectraGridProcessor& p) : proc (p) { addAndMakeVisible(table); table.setViewedComponent(&body, false); table.setScrollBarsShown(true, false); }
+    struct PerformanceRow { juce::String name, domain, time, share; float fraction; };
+    class PerformanceBody : public juce::Component
+    {
+    public:
+        std::vector<PerformanceRow> rows;
+        int rowHeight = 24;
+        void paint(juce::Graphics& g) override;
+    };
     void paint (juce::Graphics&) override;
 private:
-    DiagnosticText details { "debugProfilerZoom" };
+    PerformanceBody body;
+    juce::Viewport table;
     SpectraGridProcessor& proc;
 };
 
@@ -113,7 +124,7 @@ private:
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
     ProbeScope scope;
     CompilerView compilerView;
-    juce::TextEditor log;                       // the full original compile log (terminal)
+    CompilerLogText log;                       // the full original compile log (terminal)
     juce::TextButton terminalBtn { "Terminal" }, copyBtn { "Copy Log" };
     juce::Label terminalL { {}, "Diagnostic log" };
     bool terminalOpen = false;
@@ -124,6 +135,7 @@ private:
     static CompileSnapshot snapshotOf (const sg::CompileReport&, int version, double sr);
     ProfilerView profilerView;
     SystemView systemView;
+    AutomatedQA automatedQA;
     juce::TextButton pauseBtn { "Pause" }, stepBtn { "Step" }, step10Btn { "Step x10" }, recompileBtn { "Recompile" };
     juce::String lastMutatorDiagnostics;
     bool logDirty = true;

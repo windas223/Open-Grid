@@ -36,6 +36,12 @@ struct Cable
     bool operator== (const Cable& o) const { return srcNode == o.srcNode && srcPort == o.srcPort && dstNode == o.dstNode && dstPort == o.dstPort; }
 };
 
+inline constexpr float kMaxGlideMs = 35.0f;
+inline float boundedGlideMs (float ms) noexcept
+{
+    return ms > 0.0f ? (ms < kMaxGlideMs ? ms : kMaxGlideMs) : 0.0f;
+}
+
 enum class VoiceMode : int { Poly = 0, Mono = 1, Legato = 2 };
 enum class GridMode : int { Instrument = 0, AudioFX = 1, NoteFX = 2 };
 
@@ -376,7 +382,7 @@ private:
     int rpnMsb[16], rpnLsb[16];
 public:
     // live changes from the UI without a recompile (glide knob drag, wheel vibrato)
-    void setGlideLive (float ms) noexcept { setGlide.store (ms); }
+    void setGlideLive (float ms) noexcept { setGlide.store (boundedGlideMs (ms)); }
     std::atomic<int> setGlideMode { 0 }, setGlideType { 0 };
     void setGlideModeLive (int mode, int type) noexcept { setGlideMode.store (mode); setGlideType.store (type); }
     void setBendRangeLive (float st) noexcept { setBend.store (st); }

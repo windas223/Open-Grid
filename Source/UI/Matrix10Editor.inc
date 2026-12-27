@@ -223,7 +223,8 @@ void Matrix10Editor::resized()
         modulePresetsButton.setBounds (t.removeFromRight (124).reduced (0, 6));
         t.removeFromRight (64);                                        // the Random button sits next to Module Presets
         auditionButton.setBounds (t.removeFromRight (82).reduced (0, 6));
-        t.removeFromLeft (180);
+        if (t.getWidth() < 622) t = r.removeFromTop (38);
+        else t.removeFromLeft (180);
         algoBtn.setBounds (t.removeFromLeft (104).reduced (2, 6));
         t.removeFromLeft (10);
         editABtn.setBounds (t.removeFromLeft (64).reduced (2, 6));
@@ -260,25 +261,25 @@ void Matrix10Editor::resized()
     {
         auto o = opArea.reduced (10);
         o.removeFromTop (22 + 30 + 6);           // title + operator tabs
-        const int rowH = juce::jmax (70, (o.getHeight() - 8) / 3);
+        const int rowH = juce::jmax (1, (o.getHeight() - 4) / 3);
         auto row1 = o.removeFromTop (rowH);
-        layoutRow (opCtl, { oRatio, oFine, oLevel, oOut, oPan, oVel }, row1, juce::jmax (60, row1.getWidth() / 6));
+        layoutRow (opCtl, { oRatio, oFine, oLevel, oOut, oPan, oVel }, row1, row1.getWidth() / 6);
         auto row2 = o.removeFromTop (juce::jmin (rowH, 56));
-        const int cw = juce::jmax (80, row2.getWidth() / 5);
+        const int cw = row2.getWidth() / 5;
         layoutRow (opCtl, { oWave, oMode, oFreqMode }, row2.removeFromLeft (cw * 3), cw);
         layoutRow (opCtl, { oFixed }, row2.removeFromLeft (cw), cw);
-        snapBtn.setBounds (row2.removeFromLeft (cw).withSizeKeepingCentre (cw - 8, 26));
+        snapBtn.setBounds (row2.removeFromLeft (cw).withSizeKeepingCentre (juce::jmax(1,cw - 4), 26));
         o.removeFromTop (4);
         auto row3 = o;
         envArea = row3.removeFromLeft (row3.getWidth() / 3).reduced (2, 6);
-        layoutRow (opCtl, { oA, oD, oS, oR }, row3, juce::jmax (56, row3.getWidth() / 4));
+        layoutRow (opCtl, { oA, oD, oS, oR }, row3, row3.getWidth() / 4);
     }
     // seed panel: knobs on top, buttons, then the offspring tiles
     {
         auto s = seedArea.reduced (10);
         s.removeFromTop (22);
         auto row = s.removeFromTop (76);
-        layoutRow (seedCtl, { gSeed, gStyle, gLife, gMutation }, row, juce::jmax (64, row.getWidth() / 4));
+        layoutRow (seedCtl, { gSeed, gStyle, gLife, gMutation }, row, row.getWidth() / 4);
         auto br = s.removeFromTop (34);
         const int bw = br.getWidth() / 4;
         plantBtn.setBounds (br.removeFromLeft (bw).reduced (3, 4));

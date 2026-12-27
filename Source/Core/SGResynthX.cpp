@@ -131,7 +131,7 @@ std::unique_ptr<Model> analyzeAudio (std::vector<float> mono, float sr, const st
     std::vector<Peak> peaks;
     // tracking state: the previous frame's partials sorted by frequency (fast nearest search for K partials)
     std::vector<std::pair<float, int>> prev, cur;
-    std::vector<uint8_t> claimed ((size_t) K, 0), wasLive ((size_t) K, 0);
+    std::vector<uint8_t> claimed ((size_t) K, uint8_t{0}), wasLive ((size_t) K, uint8_t{0});
     std::vector<int> freeSlots;
     float gMaxDb = -200.0f;
     const float absFloor = 1.0e-6f * (float) N / 4.0f;
@@ -202,7 +202,7 @@ std::unique_ptr<Model> analyzeAudio (std::vector<float> mono, float sr, const st
             {
                 // least squares over bins k-Q..k+Q:  sum_q r_q q X_{t^(q-1) w}(j) = -X_w'(j) + i w_j X_w(j)   (t in frame units)
                 using C = std::complex<double>;
-                C M[Q][Q] {}, v[Q] {};
+                C M[Q][Q] {}, rhsVector[Q] {};
                 for (int j = k - Q; j <= k + Q; ++j)
                 {
                     C row[Q];
@@ -210,21 +210,21 @@ std::unique_ptr<Model> analyzeAudio (std::vector<float> mono, float sr, const st
                     for (int q = 2; q <= Q; ++q) { const auto& z = bufQ[(size_t) (q - 2) * (size_t) N + (size_t) j]; row[q - 1] = (double) q * C (z.real(), z.imag()); }
                     const double om = 2.0 * 3.14159265358979323846 * j / N;
                     const C rhs = -C (bufD[(size_t) j].real(), bufD[(size_t) j].imag()) + C (0.0, om) * row[0];
-                    for (int a = 0; a < Q; ++a) { for (int b = 0; b < Q; ++b) M[a][b] += std::conj (row[a]) * row[b]; v[a] += std::conj (row[a]) * rhs; }
+                    for (int rowIndex = 0; rowIndex < Q; ++rowIndex) { for (int columnIndex = 0; columnIndex < Q; ++columnIndex) M[rowIndex][columnIndex] += std::conj (row[rowIndex]) * row[columnIndex]; rhsVector[rowIndex] += std::conj (row[rowIndex]) * rhs; }
                 }
                 // Gaussian elimination with partial pivoting (5 x 5, complex)
                 bool okSolve = true;
-                for (int c = 0; c < Q && okSolve; ++c)
+                for (int pivotColumn = 0; pivotColumn < Q && okSolve; ++pivotColumn)
                 {
-                    int pv = c; for (int r = c + 1; r < Q; ++r) if (std::abs (M[r][c]) > std::abs (M[pv][c])) pv = r;
-                    if (std::abs (M[pv][c]) < 1e-300) { okSolve = false; break; }
-                    if (pv != c) { for (int b = 0; b < Q; ++b) std::swap (M[c][b], M[pv][b]); std::swap (v[c], v[pv]); }
-                    for (int r = c + 1; r < Q; ++r) { const C fct = M[r][c] / M[c][c]; for (int b = c; b < Q; ++b) M[r][b] -= fct * M[c][b]; v[r] -= fct * v[c]; }
+                    int pv = pivotColumn; for (int r = pivotColumn + 1; r < Q; ++r) if (std::abs (M[r][pivotColumn]) > std::abs (M[pv][pivotColumn])) pv = r;
+                    if (std::abs (M[pv][pivotColumn]) < 1e-300) { okSolve = false; break; }
+                    if (pv != pivotColumn) { for (int columnIndex = 0; columnIndex < Q; ++columnIndex) std::swap (M[pivotColumn][columnIndex], M[pv][columnIndex]); std::swap (rhsVector[pivotColumn], rhsVector[pv]); }
+                    for (int r = pivotColumn + 1; r < Q; ++r) { const C fct = M[r][pivotColumn] / M[pivotColumn][pivotColumn]; for (int columnIndex = pivotColumn; columnIndex < Q; ++columnIndex) M[r][columnIndex] -= fct * M[pivotColumn][columnIndex]; rhsVector[r] -= fct * rhsVector[pivotColumn]; }
                 }
                 if (okSolve)
                 {
                     C x[Q];
-                    for (int r = Q - 1; r >= 0; --r) { C acc = v[r]; for (int b = r + 1; b < Q; ++b) acc -= M[r][b] * x[b]; x[r] = acc / M[r][r]; }
+                    for (int r = Q - 1; r >= 0; --r) { C acc = rhsVector[r]; for (int columnIndex = r + 1; columnIndex < Q; ++columnIndex) acc -= M[r][columnIndex] * x[columnIndex]; x[r] = acc / M[r][r]; }
                     const double binEst = x[0].imag() * N / (2.0 * 3.14159265358979323846);
                     if (std::isfinite (binEst) && std::abs (binEst - (k + d)) < 1.5) hz = (float) (binEst * sr / N);
                 }
@@ -1603,10 +1603,10 @@ void ResynthXNode::process (const Ctx& c, const float* const* in, float* const* 
         for (int u = 0; u < U; ++u)
         {
             auto& P = *ogp[(size_t) (c.voice * kMaxUni + u)];
-            const float sp = U == 1 ? 0.0f : (float) u / (float) (U - 1) * 2.0f - 1.0f;
-            st.rho = rho0 * std::exp2 (sp * det * 0.35f / 12.0f);
+            const float spreadPosition = U == 1 ? 0.0f : (float) u / (float) (U - 1) * 2.0f - 1.0f;
+            st.rho = rho0 * std::exp2 (spreadPosition * det * 0.35f / 12.0f);
             if (u > 0) st.transients = 0.0f;                          // the original attack once, not U times
-            const float gl = ug * std::sqrt (0.5f * (1.0f - sp * wid)) * 1.41421f, gr = ug * std::sqrt (0.5f * (1.0f + sp * wid)) * 1.41421f;
+            const float gl = ug * std::sqrt (0.5f * (1.0f - spreadPosition * wid)) * 1.41421f, gr = ug * std::sqrt (0.5f * (1.0f + spreadPosition * wid)) * 1.41421f;
             P.pos = from;
             for (int i = 0; i < n; i += 64)
             {

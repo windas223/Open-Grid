@@ -7,9 +7,30 @@
 //  Spectra Grid - audio processor
 // =============================================================================
 #include "PluginProcessor.h"
+#include "../UI/ProductLayout.h"
 #include "FileModules.h"
 #include "JuceDspModules.h"
-#include "PluginEditor.h"
+#if SG_EMBEDDED_PATCH
+ #include "../UI/Theme.h"
+ #include "../UI/PanelDesigner.h"
+ #include "../UI/PresetBrowser.h"
+ #include "../UI/HistoryView.h"
+ #include "../UI/ModuleEditors.h"
+ #include "../UI/PartialEditor.h"
+ #include "../UI/SequencerEditor.h"
+ #include "../UI/ChronoflowEditor.h"
+ #include "../UI/WavetableEditor.h"
+ #include "../UI/ResonatorEditor.h"
+ #include "../UI/ResynthEditor.h"
+ #include "../UI/ResynthXEditor.h"
+ #include "../UI/ModernEditor.h"
+ #include "../UI/MsegEditor.h"
+ #include "../UI/OscEditor.h"
+ #include "../UI/Matrix10Editor.h"
+ #include "../UI/Matrix10Editor.inc"
+#else
+ #include "PluginEditor.h"
+#endif
 #include "PatchIO.h"
 #include "../Core/SGOscillatorModules.h"
 #include "../Core/SGResonator.h"
@@ -21,6 +42,20 @@
  #include "BinaryData.h"
 #endif
 
+#if SG_EMBEDDED_PATCH
+static const juce::String& embeddedProductXml()
+{
+    static const juce::String xml (BinaryData::EmbeddedPatch_sgpatch, BinaryData::EmbeddedPatch_sgpatchSize);
+    return xml;
+}
+static const juce::String& embeddedProductIdentity()
+{
+    static const auto identity = juce::String (sgui::productlayout::rendererRevision) + ":"
+                               + juce::String::toHexString (embeddedProductXml().hashCode64());
+    return identity;
+}
+#endif
+
 static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout l;
@@ -29,7 +64,7 @@ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
                                                             "Macro " + juce::String (i + 1),
                                                             juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f));
     l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID ("master", 1), "Master Volume",
-                                                        juce::NormalisableRange<float> (-60.0f, 6.0f, 0.1f, 2.5f), 0.0f,
+                                                        juce::NormalisableRange<float> (sgui::productlayout::masterMinDb, sgui::productlayout::masterMaxDb, 0.1f, 2.5f), 0.0f,
                                                         juce::AudioParameterFloatAttributes().withLabel ("dB")));
     l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID ("metroEnabled", 1), "Metronome", false));
     l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID ("metroVolume", 1), "Metronome Volume", 0.0f, 1.0f, 0.25f));
@@ -38,7 +73,11 @@ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
 
 SpectraGridProcessor::SpectraGridProcessor()
     : AudioProcessor (BusesProperties()
+                         #if SG_EMBEDDED_PATCH && JucePlugin_IsSynth
+                          .withInput ("Input", juce::AudioChannelSet::stereo(), false)
+                         #else
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                         #endif
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
                           .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false)),
       apvts (*this, nullptr, "PARAMS", makeLayout())
@@ -85,8 +124,20 @@ SpectraGridProcessor::SpectraGridProcessor()
 
    #if SG_EMBEDDED_PATCH
     {
-        const juce::String xml (BinaryData::EmbeddedPatch_sgpatch, BinaryData::EmbeddedPatch_sgpatchSize);
-        if (! patchFromString (xml)) loadTemplate (0);
+        const auto& xml = embeddedProductXml();
+        if (patchFromString (xml))
+        {
+            if (auto root = juce::parseXML (xml))
+                if (auto* saved = root->getChildByName ("ProductParameters"))
+                    if (auto* params = saved->getChildByName (apvts.state.getType().toString()))
+                        apvts.replaceState (juce::ValueTree::fromXml (*params));
+        }
+        else
+        {
+            // Do not silently substitute Init Synth for a broken exported graph.
+            juce::Logger::writeToLog ("Open Grid: invalid embedded product patch");
+            jassertfalse;
+        }
     }
    #else
     // The VST3/standalone app starts from the first built-in patch (Init Synth).
@@ -104,6 +155,7 @@ SpectraGridProcessor::~SpectraGridProcessor()
 
 void SpectraGridProcessor::releaseResources()
 {
+    productOutputPeak.store (0.0f, std::memory_order_relaxed);
     samplerPreviewBpm.store (0.0);
     keyboardState.reset();
     metroWasOn = false; metroAge = -1; metroPpq = 0.0;
@@ -152,6 +204,7 @@ void SpectraGridProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     {
         buffer.clear();
         midi.clear();
+        productOutputPeak.store (0.0f, std::memory_order_relaxed);
         recoverDroppedMidi = true;
         engine.stats.numericalFaults.report (sg::NumericalFaults::oversizedBlock);
         return;
@@ -200,13 +253,14 @@ void SpectraGridProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const float* sidePtrs[2] = { scratch.getReadPointer (2), scratch.getReadPointer (numSide > 1 ? 3 : 2) };
 
     auto out = getBusBuffer (buffer, false, 0);
-    if (out.getNumChannels() == 0) return;
+    if (out.getNumChannels() == 0) { productOutputPeak.store (0.0f, std::memory_order_relaxed); return; }
     float* outPtrs[2] = { out.getWritePointer (0), out.getWritePointer (juce::jmin (1, out.getNumChannels() - 1)) };
     const int numOutCh = out.getNumChannels() > 1 ? 2 : 1;
     const bool paused = pausedFlag.load();
     if (paused && wasPaused)
     {
         // emergency pause: engine stopped, output silent
+        productOutputPeak.store (0.0f, std::memory_order_relaxed);
         pausedAck.store (true);
         buffer.clear();
         midi.clear();
@@ -291,8 +345,8 @@ void SpectraGridProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // master volume (smoothed per sample) + fades for pause / resume
     const float masterDb = masterParam->load();
     const float target = paused || !std::isfinite (masterDb) ? 0.0f
-        : juce::Decibels::decibelsToGain (std::clamp (masterDb, -60.0f, 60.0f), -60.0f);
-    const float g0 = sg::safeSignal (masterGainNow, 1000.0f), step = (target - g0) / (float) juce::jmax (1, n);
+        : juce::Decibels::decibelsToGain (sgui::productlayout::clampMasterDb (masterDb), sgui::productlayout::masterMinDb);
+    const float g0 = std::clamp (sg::safeSignal (masterGainNow, 1.0f), 0.0f, 1.0f), step = (target - g0) / (float) juce::jmax (1, n);
     if (std::abs (target - g0) < 1.0e-6f) { if (std::abs (g0 - 1.0f) > 1.0e-6f) out.applyGain (g0); }
     else for (int ch = 0; ch < out.getNumChannels(); ++ch)
     {
@@ -304,6 +358,14 @@ void SpectraGridProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         if (sg::NumericalFaults::scrub (out.getWritePointer (ch), n, 1.0f))
             engine.stats.numericalFaults.report (sg::NumericalFaults::masterOutput);
     }
+   #if SG_EMBEDDED_PATCH && JucePlugin_IsSynth
+    float peak = 0.0f;
+    for (int ch = 0; ch < out.getNumChannels(); ++ch)
+        peak = juce::jmax (peak, out.getMagnitude (ch, 0, n));
+    // Audio-thread peak envelope: instantaneous attack, 350 ms decay.
+    const float decay = std::exp (-float (n) / (0.35f * float (juce::jmax (1.0, currentSr))));
+    productOutputPeak.store (juce::jmax (peak, productOutputPeak.load (std::memory_order_relaxed) * decay), std::memory_order_relaxed);
+   #endif
     masterGainNow = target;
     wasPaused = paused;
     if (outputScopeEnabled.load (std::memory_order_relaxed) && out.getNumChannels() > 0)
@@ -525,6 +587,20 @@ juce::String SpectraGridProcessor::patchToString()
     return sgio::patchToXml (patch)->toString();
 }
 
+juce::String SpectraGridProcessor::productPatchToString (const juce::String& panelXml)
+{
+    const juce::ScopedLock sl (patchLock);
+    auto root = sgio::patchToXml (patch);
+    if (auto design = juce::parseXML (panelXml); design && design->hasTagName ("SGPanel"))
+    {
+        if (auto* previous = root->getChildByName ("SGPanel")) root->removeChildElement (previous, true);
+        root->addChildElement (design.release());
+    }
+    if (auto params = apvts.copyState().createXml())
+        root->createNewChildElement ("ProductParameters")->addChildElement (params.release());
+    return root->toString();
+}
+
 bool SpectraGridProcessor::patchFromString (const juce::String& s)
 {
     auto xml = juce::parseXML (s);
@@ -558,6 +634,9 @@ bool SpectraGridProcessor::loadPatchFile (const juce::File& f)
 void SpectraGridProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::XmlElement root ("SpectraGridState");
+   #if SG_EMBEDDED_PATCH
+    root.setAttribute ("embeddedProductIdentity", embeddedProductIdentity());
+   #endif
     {
         const juce::ScopedLock sl (patchLock);
         root.addChildElement (sgio::patchToXml (patch).release());
@@ -575,6 +654,14 @@ void SpectraGridProcessor::setStateInformation (const void* data, int sizeInByte
 {
     auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml == nullptr || ! xml->hasTagName ("SpectraGridState")) return;
+   #if SG_EMBEDDED_PATCH
+    // JUCE's standalone wrapper automatically reloads its previous session.
+    // A rebuilt product must start from its NEW embedded graph and panel.
+    // DAW sessions are explicit host state and continue to restore normally.
+    if (! sgui::productlayout::canRestoreProductState (wrapperType == wrapperType_Standalone,
+        xml->getStringAttribute ("embeddedProductIdentity") == embeddedProductIdentity()))
+        return;
+   #endif
     editorW = xml->getIntAttribute ("editorW", editorW);
     editorH = xml->getIntAttribute ("editorH", editorH);
     useOpenGL = xml->getIntAttribute ("gl", 1) != 0;
@@ -707,7 +794,7 @@ void SpectraGridProcessor::loadTemplate (int index)
                 con (fenv, 0, scale, 0); con (scale, 0, pd, 3);
                 con (pd, 0, lad, 0); con (lad, 0, vca, 0); con (env, 0, vca, 1); con (vca, 0, dist, 0); con (dist, 0, out, 0);
                 setp (out, 0, -5.0f);
-                p.settings.voices = 1; p.settings.mode = sg::VoiceMode::Legato; p.settings.glideMs = 60;
+                p.settings.voices = 1; p.settings.mode = sg::VoiceMode::Legato; p.settings.glideMs = sg::kMaxGlideMs;
                 break;
             }
             case 5:
@@ -818,7 +905,7 @@ void SpectraGridProcessor::loadTemplate (int index)
                         sq->setPattern (pat);
                     }
                 con (cm, 0, lad, 0); con (lad, 0, vca, 0); con (env, 0, vca, 1); con (vca, 0, dly, 0); con (dly, 0, out, 0);
-                p.settings.voices = 1; p.settings.mode = sg::VoiceMode::Legato; p.settings.glideMs = 45.0f;
+                p.settings.voices = 1; p.settings.mode = sg::VoiceMode::Legato; p.settings.glideMs = sg::kMaxGlideMs;
                 break;
             }
             case 14:
@@ -952,7 +1039,7 @@ void SpectraGridProcessor::loadTemplate (int index)
                 con (ni, 5, wheel, 0); con (wheel, 0, svf, 1);
                 con (fenv, 0, fmod, 0); con (fmod, 0, svf, 1);
                 con (svf, 0, env, 5); con (env, 2, out, 0);
-                if (index == 23) { p.settings.voices = 1; p.settings.mode = sg::VoiceMode::Legato; p.settings.glideMs = 80.0f; }
+                if (index == 23) { p.settings.voices = 1; p.settings.mode = sg::VoiceMode::Legato; p.settings.glideMs = sg::kMaxGlideMs; }
                 break;
             }
             case 24:
@@ -1002,9 +1089,321 @@ void SpectraGridProcessor::loadTemplate (int index)
     ++patchVersion;
 }
 
+#if SG_EMBEDDED_PATCH
+namespace
+{
+class ProductEditor final : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit ProductEditor (SpectraGridProcessor& processorRef)
+        : juce::AudioProcessorEditor (processorRef), panel (processorRef), browser (processorRef)
+    {
+        setLookAndFeel (&productLookAndFeel);
+        setOpaque (true);
+        addAndMakeVisible (productBody);
+        panel.hideModeButton = true;
+        panel.productOnly = true;
+        if (panel.isEmpty()) panel.autoBuild();
+        panel.setEditMode (false);
+        panel.onOpenModuleEditor = [this] (int id) { openModule (id); };
+        productBody.addAndMakeVisible (panel);
+        for (auto* b : { &browserBtn, &undoBtn, &redoBtn, &historyBtn }) productBody.addAndMakeVisible (*b);
+        productBody.addChildComponent (browser);
+        productBody.addChildComponent (history);
+        productBody.addChildComponent (moduleRandom);
+        moduleRandom.setTooltip ("Random module parameters; Shift-click for settings and locks");
+        moduleRandom.onPress = [this] (bool menu)
+        {
+            if (overlayNode < 0 || ! overlay || ! overlay->isVisible()) return;
+            const int id = overlayNode;
+            auto done = [safe = juce::Component::SafePointer<ProductEditor> (this), id]
+            {
+                if (! safe) return;
+                safe->panel.proc.finishUndoEdit();
+                safe->panel.repaint();
+                if (safe->overlay && safe->overlayNode == id) safe->overlay->repaint();
+            };
+            if (menu) sgui::showRandomMenu (panel.proc, id, &moduleRandom, done);
+            else if (sgui::randomizeModuleParams (panel.proc, id)) done();
+        };
+        browser.onClose = [this] { showPage (0); };
+        browser.onLoaded = [this] { panel.loadFromPatch(); refreshProductSize(); };
+        history.close.onClick = [this] { showPage (0); };
+        history.onRestore = [this] (int steps) { if (history.version == panel.proc.getHistoryVersion()) navigate (steps); };
+        browserBtn.onClick = [this] { showPage (page == 1 ? 0 : 1); };
+        historyBtn.onClick = [this] { showPage (page == 2 ? 0 : 2); };
+        undoBtn.onClick = [this] { navigate (-1); };
+        redoBtn.onClick = [this] { navigate (1); };
+       #if JucePlugin_IsSynth
+        voicesLabel.setText ("Number of voices", juce::dontSendNotification);
+        voicesLabel.setColour (juce::Label::textColourId, juce::Colours::white);
+        productBody.addAndMakeVisible (voicesLabel);
+        for (int i = 1; i <= sg::kMaxVoices; ++i) voicesBox.addItem (juce::String (i), i);
+        voicesBox.setTooltip ("Maximum instrument polyphony; CPU guard and mono/legato mode still apply");
+        productBody.addAndMakeVisible (voicesBox);
+        refreshVoices();
+        voicesBox.onChange = [this]
+        {
+            const int count = voicesBox.getSelectedId();
+            if (count < 1 || count > sg::kMaxVoices) return;
+            {
+                const juce::ScopedLock lock (panel.proc.patchLock);
+                if (panel.proc.patch.settings.voices == count) return;
+                panel.proc.pushUndo ("Number of voices");
+                panel.proc.patch.settings.voices = count;
+                panel.proc.finishUndoEdit();
+            }
+            panel.proc.requestCompile();
+        };
+        activeLabel.setTooltip ("Held voices, matching the Keybed indicator; release tails are excluded");
+        productBody.addAndMakeVisible (activeLabel);
+       #endif
+        masterLabel.setText ("Master Volume", juce::dontSendNotification);
+        masterLabel.setJustificationType (juce::Justification::centredRight);
+        productBody.addAndMakeVisible (masterLabel);
+        masterSlider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        masterSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        masterSlider.setBufferedToImage (false);
+        masterSlider.setTextValueSuffix (" dB");
+        masterSlider.setColour (juce::Slider::rotarySliderFillColourId, sgui::col::accent);
+        masterSlider.setPopupDisplayEnabled (true, true, this);
+        masterSlider.setTooltip ("Master Volume (dB)");
+        masterSlider.onValueChange = [this] { refreshMasterValue(); };
+        masterSlider.setDoubleClickReturnValue (true, 0.0);
+        productBody.addAndMakeVisible (masterSlider);
+        masterAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (panel.proc.apvts, "master", masterSlider);
+        refreshMasterValue();
+        refreshVoices();
+        startTimerHz (30);
+        setResizable (true, true);
+        refreshProductSize();
+        // Exported editors use JUCE native component painting; no competing GL surface.
+    }
+
+    ~ProductEditor() override
+    {
+        stopTimer();
+
+        setLookAndFeel (nullptr);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (sgui::col::panel);
+    }
+
+    void resized() override
+    {
+        if (logicalSize.w <= 0 || logicalSize.h <= 0 || getWidth() <= 0 || getHeight() <= 0) return;
+        const auto scale = (float) sgui::productlayout::fitScale (logicalSize, { getWidth(), getHeight() });
+        productBody.setBounds (0, 0, logicalSize.w, logicalSize.h);
+        productBody.setTransform (juce::AffineTransform::scale (scale).translated (
+            (getWidth() - logicalSize.w * scale) * 0.5f, (getHeight() - logicalSize.h * scale) * 0.5f));
+        auto content = productBody.getLocalBounds();
+        auto toolbar = content.removeFromTop (sgui::productlayout::toolbarHeight).reduced (4);
+        if (overlay && overlay->isVisible()) moduleRandom.setBounds (toolbar.removeFromRight (100).reduced (2));
+        browserBtn.setBounds (toolbar.removeFromLeft (toolbar.getWidth() * 2 / 5).reduced (2));
+        undoBtn.setBounds (toolbar.removeFromLeft (toolbar.getWidth() / 3).reduced (2));
+        redoBtn.setBounds (toolbar.removeFromLeft (toolbar.getWidth() / 2).reduced (2));
+        historyBtn.setBounds (toolbar.reduced (2));
+        auto header = content.removeFromTop (sgui::productlayout::instrumentHeaderHeight).reduced (8, 4);
+        const int knob = sgui::productlayout::masterKnobSize;
+        auto volume = header.removeFromRight (190);
+        masterSlider.setBounds (volume.removeFromRight (knob));
+        masterLabel.setBounds (volume.reduced (4, 0));
+       #if JucePlugin_IsSynth
+        auto voiceRow = header.withSizeKeepingCentre (header.getWidth(), 30);
+        voicesLabel.setBounds (voiceRow.removeFromLeft (134));
+        voicesBox.setBounds (voiceRow.removeFromLeft (66).reduced (2, 1));
+        voiceRow.removeFromLeft (8);
+        activeLabel.setBounds (voiceRow.removeFromLeft (130));
+       #endif
+        panel.setBounds (content);
+        browser.setBounds (content);
+        history.setBounds (content);
+        if (overlay)
+        {
+            const float scale = juce::jlimit (0.1f, 1.0f, juce::jmin (content.getWidth() / 760.0f, content.getHeight() / 420.0f));
+            overlay->setBounds (0, 0, juce::roundToInt (content.getWidth() / scale), juce::roundToInt (content.getHeight() / scale));
+            overlay->setTransform (juce::AffineTransform::scale (scale).translated ((float) content.getX(), (float) content.getY()));
+        }
+    }
+
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (page != 0 && key.isKeyCode (juce::KeyPress::escapeKey)) { showPage (0); return true; }
+        if (! overlay || ! key.isKeyCode (juce::KeyPress::escapeKey)) return false;
+        closeModule();
+        return true;
+    }
+
+private:
+    void refreshProductSize()
+    {
+        const auto next = sgui::productlayout::designSize (panel.model.w, panel.model.h,
+                                                           panel.model.pages.size(), JucePlugin_IsSynth);
+        if (next == logicalSize) return;
+        logicalSize = next;
+        double initial = 1.0;
+        if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            initial = sgui::productlayout::fitScale (next,
+                { juce::roundToInt (0.90 * display->userBounds.getWidth()),
+                  juce::roundToInt (0.85 * display->userBounds.getHeight()) }, 1.0);
+        const auto minimum = sgui::productlayout::scaledSize (next, std::min (0.6, initial));
+        const auto maximum = sgui::productlayout::scaledSize (next, 4.0);
+        if (auto* c = getConstrainer()) c->setFixedAspectRatio (double (next.w) / next.h);
+        setResizeLimits (minimum.w, minimum.h, maximum.w, maximum.h);
+        const auto size = sgui::productlayout::scaledSize (next, initial);
+        setSize (size.w, size.h);
+        resized();
+    }
+
+    void timerCallback() override
+    {
+        if (! isShowing()) return;
+        refreshProductSize();
+        refreshVoices();
+        refreshMasterValue();
+        const bool canUndo = panel.proc.canUndo(), canRedo = panel.proc.canRedo();
+        if (undoBtn.isEnabled() != canUndo) undoBtn.setEnabled (canUndo);
+        if (redoBtn.isEnabled() != canRedo) redoBtn.setEnabled (canRedo);
+        if (page == 2) history.refresh (panel.proc);
+    }
+    void navigate (int steps)
+    {
+        if (overlay) closeModule();
+        if (panel.proc.restoreHistory (steps)) { panel.loadFromPatch(); refreshProductSize(); browser.library.currentKey.clear(); }
+        history.version = -1;
+        if (page == 2) history.refresh (panel.proc);
+    }
+    void showPage (int next)
+    {
+        if (next == page && ! overlay) return;
+        if (overlay) closeModule();
+        page = next;
+        panel.setVisible (page == 0);
+        browser.setVisible (page == 1);
+        history.setVisible (page == 2);
+        if (page == 2) { panel.proc.finishUndoEdit(); history.refresh (panel.proc); history.toFront (false); }
+        if (page == 1) { browser.refresh(); browser.toFront (false); }
+    }
+    int page = 0;
+    juce::TextButton browserBtn { "Preset Browser" }, undoBtn { "Undo" }, redoBtn { "Redo" }, historyBtn { "History" };
+    static void setLabelIfChanged (juce::Label& label, const juce::String& value)
+    {
+        if (label.getText() != value) label.setText (value, juce::dontSendNotification);
+    }
+    void refreshMasterValue()
+    {
+        const auto tip = "Master Volume: " + juce::String (masterSlider.getValue(), 1) + " dB";
+        if (masterSlider.getTooltip() != tip) masterSlider.setTooltip (tip);
+    }
+    void refreshVoices()
+    {
+       #if JucePlugin_IsSynth
+        {
+            const juce::ScopedTryLock lock (panel.proc.patchLock);
+            if (lock.isLocked())
+                voicesBox.setSelectedId (juce::jlimit (1, sg::kMaxVoices, panel.proc.patch.settings.voices), juce::dontSendNotification);
+        }
+        refreshMasterValue();
+        const int held = panel.proc.isPausedNow() ? 0 : panel.proc.engine.stats.heldVoices.load (std::memory_order_relaxed);
+        setLabelIfChanged (activeLabel, "Active: " + juce::String (held) + " / " + juce::String (voicesBox.getSelectedId()));
+       #endif
+    }
+    juce::Label voicesLabel;
+    juce::ComboBox voicesBox;
+    juce::Label activeLabel, masterLabel;
+    juce::Slider masterSlider;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> masterAttachment;
+
+    void closeModule()
+    {
+        if (! overlay) return;
+        overlay->setVisible (false);
+        overlayNode = -1;
+        moduleRandom.setVisible (false);
+        panel.setVisible (true);
+        resized();
+        // Visibility changes already invalidate the exposed region.
+        // The close button may still be executing its own callback.
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<ProductEditor> (this)]
+        {
+            if (safe && safe->overlay && ! safe->overlay->isVisible()) safe->overlay.reset();
+        });
+    }
+
+    template <class Editor>
+    bool showModule (int id)
+    {
+        auto view = std::make_unique<Editor> (panel.proc);
+        if constexpr (std::is_same_v<Editor, sgui::PartialEditor>)
+            view->setNode (id);
+        else if (! view->open (id)) return false;
+        view->onClose = [this] { closeModule(); };
+        overlay = std::move (view);
+        overlayNode = id;
+        panel.setVisible (false);
+        productBody.addChildComponent (*overlay);
+        resized();
+        overlay->setWantsKeyboardFocus (true);
+        overlay->setVisible (true);
+        moduleRandom.setVisible (true);
+        resized();
+        overlay->toFront (true);
+        if (overlay->isShowing()) overlay->grabKeyboardFocus();
+        return true;
+    }
+
+    void openModule (int id)
+    {
+        std::shared_ptr<sg::Node> node;
+        {
+            const juce::ScopedLock guard (panel.proc.patchLock);
+            if (auto* entry = panel.proc.patch.find (id)) node = entry->node;
+        }
+        if (! node) return;
+        const auto& ed = node->spec.editor;
+        using namespace sgui;
+        if (ed == "plugin")
+            if (auto* host = dynamic_cast<sghost::HostedPluginNode*> (node.get()); host && host->isLoaded())
+            { host->openEditorWindow(); return; }
+        if (ed == "partials" && showModule<PartialEditor> (id)) return;
+        if (ed == "chronoflow" && showModule<ChronoflowEditor> (id)) return;
+        if (ed == "sequencer" && showModule<SequencerEditor> (id)) return;
+        if (ed == "wavetable" && showModule<WavetableEditor> (id)) return;
+        if (ed == "resonator" && showModule<ResonatorEditor> (id)) return;
+        if (ed == "resynth" && showModule<ResynthEditor> (id)) return;
+        if (ed == "resynthx" && showModule<ResynthXEditor> (id)) return;
+        if (ed == "matrix10" && showModule<Matrix10Editor> (id)) return;
+        if (MsegEditor::handles (node->spec) && showModule<MsegEditor> (id)) return;
+        if (ModernEditor::handles (node->spec) && showModule<ModernEditor> (id)) return;
+        if (OscEditor::handles (node->spec) && showModule<OscEditor> (id)) return;
+        showModule<ModuleEditorOverlay> (id);
+    }
+
+    sgui::SGLookAndFeel productLookAndFeel;
+    juce::TooltipWindow productTooltips { this, 350 };
+    juce::Component productBody;
+    sgui::productlayout::Size logicalSize { 0, 0 };
+    sgui::PanelDesigner panel;
+    sgui::PresetBrowser browser;
+    sgui::HistoryView history;
+    std::unique_ptr<juce::Component> overlay;
+    int overlayNode = -1;
+    sgui::RandomButton moduleRandom { "Random" };
+
+};
+}
+#endif
+
 juce::AudioProcessorEditor* SpectraGridProcessor::createEditor()
 {
+   #if SG_EMBEDDED_PATCH
+    return new ProductEditor (*this);
+   #else
     return new SpectraGridEditor (*this);
+   #endif
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

@@ -20,6 +20,9 @@ public:
     // builds the controls; parameters not named in any group go to a "More" group at the end
     void setNode (int nodeId, std::vector<Group> groups, const juce::String& undoName, int excludedParam = -1);
     void clear();
+    bool refreshConnectionLayout();
+    void auditLayout(juce::XmlElement& out) const;
+    void auditBindings(juce::XmlElement& out); // isolated QA fixture only
     int numControls() const noexcept { return (int) controls.size(); }
     bool isDragging() const noexcept
     {
@@ -59,14 +62,27 @@ private:
         bool dragging = false;
     };
     void timerCallback() override;
-    int columnCount (int width) const noexcept;
+    int columnCount (int width, int group = -1) const noexcept;
     int layoutHeight (int width, int rowHeight) const;
     void paintContent (juce::Graphics&);
     std::shared_ptr<sg::Node> node() const;
     SpectraGridProcessor& proc;
     int nodeId = -1;
+    std::weak_ptr<sg::Node> boundNode;
+    std::string boundType;
+    bool bindingAudit = false;
     juce::String undo;
-    std::vector<Group> groups;
+    std::vector<Group> groups, requestedGroups;
+    int requestedExcluded = -1;
+    bool lastFmWired = false;
+    mutable float measuredScale = -1.f;
+    mutable std::vector<int> measuredGroupWidths;
+    int layoutCellWidth(int group = -1) const;
+    int labelHeight() const noexcept;
+    int headingHeight() const noexcept;
+    int choiceRowHeight() const noexcept;
+    std::vector<std::vector<bool>> knobRows(const std::vector<int>& cols,
+        const std::vector<int>& shelfOf, const std::vector<int>& shelfRows) const;
     std::vector<juce::Rectangle<int>> groupAreas;
     std::vector<std::unique_ptr<Control>> controls;
     struct Content : juce::Component

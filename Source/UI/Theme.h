@@ -19,7 +19,7 @@ namespace col
     const juce::Colour node      { 0xff161a22 };
     const juce::Colour nodeHi    { 0xff1d222c };
     const juce::Colour text      { 0xffe9edf3 };
-    const juce::Colour textDim   { 0xffa3adbb };   // brighter secondary text (readability)
+    const juce::Colour textDim   { 0xffb9c3d0 };   // brighter secondary text (readability)
     const juce::Colour accent    { 0xff5ee8d2 };
     const juce::Colour accent2   { 0xffff9a5c };
     const juce::Colour warn      { 0xffffc14d };
@@ -67,6 +67,17 @@ inline void drawRowHighlight (juce::Graphics& g, int w, int h, juce::Colour c)
     g.setColour (c.withAlpha (1.0f)); g.fillRoundedRectangle (r.withWidth (2.5f).reduced (0.0f, juce::jmin (5.0f, r.getHeight() * 0.25f)), 1.2f);
 }
 
+inline void drawBrowserSelection (juce::Graphics& g, juce::Rectangle<int> row, juce::Colour colour)
+{
+    g.setColour (colour.withAlpha (0.22f));
+    g.fillRoundedRectangle (row.toFloat().reduced (3.0f, 1.0f), 5.0f);
+}
+
+inline void drawBrowserSelection (juce::Graphics& g, int w, int h, juce::Colour colour)
+{
+    drawBrowserSelection (g, juce::Rectangle<int> (w, h), colour);
+}
+
 // v35: text zoom (Ctrl + mouse wheel) - a panel sets its scale while it paints; uiFont / monoFont follow it (default 1)
 inline float& textScaleRef() noexcept { static float s = 1.0f; return s; }
 struct ScopedTextScale
@@ -80,7 +91,8 @@ inline float wheelOf (const juce::MouseWheelDetails& d) noexcept { return std::a
 
 inline juce::Font uiFont (float h, bool bold = false)
 {
-    return juce::Font (juce::FontOptions (h * textScaleRef(), bold ? juce::Font::bold : juce::Font::plain));
+    juce::ignoreUnused (bold);
+    return juce::Font (juce::FontOptions (h * textScaleRef(), juce::Font::bold));
 }
 inline juce::Font monoFont (float h)
 {

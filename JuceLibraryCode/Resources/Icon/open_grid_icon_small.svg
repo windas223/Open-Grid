@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Open Grid app icon, simplified for 16-32 px (no grid lines, solid nodes, thicker cable). -->
+  <defs>
+    <linearGradient id="cable" gradientUnits="userSpaceOnUse" x1="112" y1="88" x2="144" y2="168">
+      <stop offset="0" stop-color="#5ee8d2"/>
+      <stop offset="1" stop-color="#ff9a5c"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" rx="56" fill="#11141b"/>
+  <path d="M100 92C168 92 88 164 156 164" fill="none" stroke="url(#cable)" stroke-width="28" stroke-linecap="round"/>
+  <rect x="24" y="44" width="96" height="96" rx="24" fill="#5ee8d2"/>
+  <rect x="136" y="116" width="96" height="96" rx="24" fill="#ff9a5c"/>
+</svg>

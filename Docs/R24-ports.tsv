@@ -1,0 +1,496 @@
+universal_spectra	IN|Pitch*|PM|Sync*|Shape|Tilt|Cutoff|Resonance|Comb|Formant|Partials|Warp 1 Amt|Warp 2 Amt|FM*|Spectral Detune|Fine (mod)|Level (mod)|Odd/Even (mod)|Slope (mod)|Comb Dens (mod)|Comb Phase (mod)|Formant Amt (mod)|Phase Spread (mod)|Mask Amt (mod)|FM Amt (mod)|Mutator Amt (mod)|Randomness (mod)|Beat Lock (mod)|Detune Tilt (mod)|Drift (mod)|Stretch (mod)|Width (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc	IN|Pitch*|PM|Sync*|FM*|Fine (mod)|Level (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_distortion_all	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_filter	IN|In|Cutoff*|Resonance|Pitch*|FM*|Key Track (mod)|Drive (mod)|FM Amt (mod)	OUT|Out
+pitch_utility	IN|Pitch*|Fine (mod)	OUT|Pitch
+audio_gate	IN|In|Gate*|Threshold (mod)|Smoothing (mod)	OUT|Out
+modular_crossfade	IN|A|B|MixMod|MixModeMod|Mix (mod)	OUT|Out
+audio_in	IN	OUT|Out
+sidechain_in	IN	OUT|Out
+audio_out	IN|In	OUT
+note_in	IN	OUT|Pitch|Gate|Velocity|Pressure|Timbre|ModWheel|Bend|Random|Voice#|Trigger
+macro	IN	OUT|Value
+transport	IN	OUT|BPM|Beat|Bar|Playing
+scope	IN|In	OUT
+readout	IN|In	OUT
+feedback	IN|In	OUT|Out
+morph_matrix_4d	IN|In 0000|In 0001|In 0010|In 0011|In 0100|In 0101|In 0110|In 0111|In 1000|In 1001|In 1010|In 1011|In 1100|In 1101|In 1110|In 1111|X|Y|Z|W	OUT|Out
+polyadaa	IN|In|Drive Mod|Shape Mod|Mix Mod|Drive (mod)|Shape (mod)|Mix (mod)	OUT|Out
+add	IN|A|B	OUT|Out
+sub	IN|A|B	OUT|Out
+mul	IN|A|B	OUT|Out
+div	IN|A|B	OUT|Out
+min	IN|A|B	OUT|Out
+max	IN|A|B	OUT|Out
+pow	IN|A|B	OUT|Out
+mod	IN|A|B	OUT|Out
+cmp_gt	IN|A|B	OUT|Out
+cmp_lt	IN|A|B	OUT|Out
+and	IN|A|B	OUT|Out
+or	IN|A|B	OUT|Out
+xor	IN|A|B	OUT|Out
+abs	IN|In	OUT|Out
+negate	IN|In	OUT|Out
+invert	IN|In	OUT|Out
+sine_fn	IN|In	OUT|Out
+to_bipolar	IN|In	OUT|Out
+to_unipolar	IN|In	OUT|Out
+pitch_to_hz	IN|In	OUT|Out
+hz_to_pitch	IN|In	OUT|Out
+exp2	IN|In	OUT|Out
+frac	IN|In	OUT|Out
+not	IN|In	OUT|Out
+constant	IN	OUT|Out
+map	IN|In|Scale|Offset|Min (mod)|Max (mod)	OUT|Out
+range	IN|In|Min|Max	OUT|Out
+clamp	IN|In|Min|Max	OUT|Out
+quantize	IN|In|Step	OUT|Out
+curve	IN|In|Curve	OUT|Out
+transpose	IN|Pitch*|Offset*|Cents (mod)	OUT|Pitch
+scale_quant	IN|Pitch*	OUT|Pitch
+trigger	IN|Gate*|Length (mod)	OUT|Trig
+latch	IN|In|Trig*	OUT|Out
+toggle	IN|Trig*|Reset*	OUT|Out
+counter	IN|Trig*|Reset*	OUT|Value|Wrap
+clock	IN|Gate Len (mod)|Swing (mod)	OUT|Gate|Phase
+clock_div	IN|Clock*	OUT|Out
+select	IN|A|B|Sel*	OUT|Out
+mixer4	IN|In 1|In 2|In 3|In 4|Level 1 (mod)|Level 2 (mod)|Level 3 (mod)|Level 4 (mod)|Master (mod)	OUT|Out
+blend	IN|A|B|Mix	OUT|Out
+pan	IN|In|Pan	OUT|Out
+gain	IN|In|Gain	OUT|Out
+vca	IN|In|Level	OUT|Out
+stereo_split	IN|In	OUT|L|R
+stereo_merge	IN|L|R	OUT|Out
+ms_encode	IN|In	OUT|Mid|Side
+ms_decode	IN|Mid|Side	OUT|Out
+phasor	IN|Pitch*|Reset*|FM*|Ratio (mod)|Start (mod)|FM Amt (mod)	OUT|Phase
+tempo_phasor	IN|Offset (mod)	OUT|Phase
+phase_scale	IN|Phase|Ratio	OUT|Phase
+phase_offset	IN|Phase|Offset	OUT|Phase
+phase_mirror	IN|Phase|Unused	OUT|Phase
+phase_steps	IN|Phase|Steps	OUT|Phase
+phase_bend	IN|Phase|Knee	OUT|Phase
+phase_pulse	IN|Phase|Width	OUT|Phase
+lfo	IN|Rate|Depth|Reset*|FM*|Phase (mod)|Stereo (mod)|Smooth (mod)|Skew (mod)|FM Amt (mod)|Curve 1 X|Curve 1 Y|Curve 1 Tension|Curve 2 X|Curve 2 Y|Curve 2 Tension|Curve 3 X|Curve 3 Y|Curve 3 Tension|Curve 4 X|Curve 4 Y|Curve 4 Tension	OUT|Out
+mseg	IN|Gate*|Speed|Depth|In|Length (mod)|Loop Start (mod)|Loop End (mod)|Smooth (mod)|Velocity (mod)*|Rate (mod)|Curve 1 X|Curve 1 Y|Curve 1 Tension|Curve 2 X|Curve 2 Y|Curve 2 Tension|Curve 3 X|Curve 3 Y|Curve 3 Tension|Curve 4 X|Curve 4 Y|Curve 4 Tension	OUT|Out|End|Phase|VCA
+adsr	IN|Gate*|Attack|Decay|Sustain|Release|In|Hold|Velocity (mod)*	OUT|Env|Idle|Out
+ad	IN|Trig*|Attack|Decay|In|Curve (mod)	OUT|Env|Out
+env_follow	IN|In|Attack (mod)|Release (mod)|Gain (mod)	OUT|Env
+slew	IN|In|Rise|Fall	OUT|Out
+random	IN|Trig*|Smooth (mod)	OUT|Out
+smooth_random	IN|Rate|Depth	OUT|Out
+chaos	IN|Speed|Rho (mod)	OUT|X|Y|Z
+step_seq	IN|Clock*|Reset*|Run*|Gate Len (mod)|Glide (mod)|Step 1 (mod)|Step 2 (mod)|Step 3 (mod)|Step 4 (mod)|Step 5 (mod)|Step 6 (mod)|Step 7 (mod)|Step 8 (mod)|Step 9 (mod)|Step 10 (mod)|Step 11 (mod)|Step 12 (mod)|Step 13 (mod)|Step 14 (mod)|Step 15 (mod)|Step 16 (mod)	OUT|Value|Gate|Step
+brass_model	IN|Pitch*|Gate*|Velocity*|Pressure|Brightness|Body|Level|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)|Cents (mod)	OUT|Out
+acoustic_model	IN|Pitch*|Gate*|Velocity*|Strike|Brightness|Body|Level|Decay|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)|Cents (mod)	OUT|Out
+true_black_box	IN|Pitch*|Neural A|Neural B|Memory|Freedom|Volume|Evolution (mod)|Complexity (mod)|Continuity (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)|Cents (mod)	OUT|Out|Neural CV|Safety Gain
+beyond_physics	IN|Pitch*|Force|Strike*|Mass|Size|Shape|Density|Elasticity|Tension|Friction|Damping|Pressure|Temperature|Viscosity|Gravity|Porosity|Anisotropy|Nonlinearity|Coupling|Deformation|Position|Spread|Excitation|Level|Fine (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+sine	IN|Pitch*|PM|Sync*|FM*|Fine (mod)|Level (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+saw	IN|Pitch*|PM|Sync*|FM*|Fine (mod)|Level (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+pulse	IN|Pitch*|PM|Sync*|Width|FM*|Fine (mod)|Level (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+triangle	IN|Pitch*|PM|Sync*|FM*|Fine (mod)|Level (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+wavefolder_osc	IN|Pitch*|PM|Sync*|Fold|Symmetry|Bias|Mix|FM*|Fine (mod)|Level (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+supersaw	IN|Pitch*|PM|Sync*|Detune|Mix|FM*|Fine (mod)|Level (mod)|Stereo (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+noise	IN|Level	OUT|Out
+phase_dist	IN|Pitch*|PM|Sync*|DCW|FM*|M1 Depth|M2 Depth|Fine (mod)|Level (mod)|FM Amt (mod)|M1 Ratio (mod)|M1 Feedback (mod)|M1 Window (mod)|M1 Mix (mod)|M2 Ratio (mod)|M2 Feedback (mod)|M2 Window (mod)|M2 Mix (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+fm_op	IN|Pitch*|PM|Sync*|Ratio|Feedback|FM*|Fine (mod)|Level (mod)|PM Index (mod)|Fixed (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+karplus	IN|Pitch*|Exciter|Gate*|Damping|FM*|Fine (mod)|Level (mod)|Burst (mod)|Decay (mod)|Brightness (mod)|FM Amt (mod)|Pick Position (mod)|Strike (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+spectral_osc	IN|Pitch*|PM|Sync*|Shape|Tilt|Cutoff|Resonance|Comb|Formant|Partials|Warp 1 Amt|Warp 2 Amt|FM*|Spectral Detune|Fine (mod)|Level (mod)|Odd/Even (mod)|Slope (mod)|Comb Dens (mod)|Comb Phase (mod)|Formant Amt (mod)|Phase Spread (mod)|Mask Amt (mod)|FM Amt (mod)|Mutator Amt (mod)|Randomness (mod)|Beat Lock (mod)|Detune Tilt (mod)|Drift (mod)|Stretch (mod)|Width (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+additive	IN|Pitch*|PM|Sync*|Morph|Tilt|Cutoff|Resonance|Comb|Formant|Partials|Warp 1 Amt|Warp 2 Amt|FM*|Spectral Detune|Fine (mod)|Level (mod)|Odd/Even (mod)|Slope (mod)|Comb Dens (mod)|Comb Phase (mod)|Formant Amt (mod)|Phase Spread (mod)|Mask Amt (mod)|FM Amt (mod)|Frame Time (mod)|Randomness (mod)|Beat Lock (mod)|Detune Tilt (mod)|Drift (mod)|Stretch (mod)|Width (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+morph_engine	IN|Pitch*|Timbre X|Timbre Y|Freq X|Freq Y|Position|Fine (mod)|Level (mod)|Noise X (mod)|Noise Y (mod)|Sharpness (mod)|Speed (mod)|Noise Level (mod)|Spectral Detune (mod)|Randomness (mod)|Beat Lock (mod)|Detune Tilt (mod)|Drift (mod)|Stretch (mod)|Width (mod)|Field Amount (mod)|Field Attack (mod)|Attack Tilt (mod)|Field Decay (mod)|Decay Tilt (mod)|Field Sustain (mod)|Field Rate (mod)|Rate Spread (mod)|Phase Spread (mod)|Field Amp LFO (mod)|Field Pitch LFO (mod)|Field Odd/Even (mod)|Field Focus (mod)|Field Width (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+wavetable	IN|Pitch*|PM|Sync*|Position|Warp|Detune|FM*|Fine (mod)|Level (mod)|Stereo (mod)|Unison Blend (mod)|FM Amt (mod)|Ratio (mod)|Start Phase (mod)|Fade (mod)|Scan Time (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+granular	IN|In|Pitch*|Position|Size|Density|Pitch St|Trigger*|Freeze*|FM*|Spray (mod)|Pitch Rand (mod)|Pan Spread (mod)|Reverse (mod)|Mix (mod)|Level (mod)|Scan (mod)|Jitter (mod)|Stereo Pitch (mod)|FM Amt (mod)|Skew (mod)|Cents (mod)	OUT|Out
+ultimate_fractal	IN|In|Cutoff*|Weight|Scale|Drive	OUT|Out
+ultimate_attractor	IN|In|Cutoff*|Morph|Orbit|Drive	OUT|Out
+ultimate_diffusion	IN|In|Cutoff*|Reaction|Diffusion|Drive	OUT|Out
+ultimate_memory	IN|In|Cutoff*|Morph|Memory|Drive	OUT|Out
+ultimate_optical	IN|In|Cutoff*|Sensitivity|Light|Drive	OUT|Out
+ultimate_diode	IN|In|Cutoff*|Current|Thermal Scale|Drive	OUT|Out
+ultimate_ota	IN|In|Cutoff*|Damping|Circuit Drive|Drive	OUT|Out
+ultimate_transistor	IN|In|Cutoff*|Feedback|Thermal|Drive	OUT|Out
+ultimate_cmos	IN|In|Cutoff*|Feedback|Bias|Drive	OUT|Out
+ultimate_twin	IN|In|Cutoff*|Resonance|Separation|Drive	OUT|Out
+ultimate_dispersion	IN|In|Cutoff*|Mix|Spread|Drive	OUT|Out
+ultimate_mobius	IN|In|Cutoff*|Radius|Transform|Drive	OUT|Out
+ultimate_cellular	IN|In|Cutoff*|Depth|Rule|Drive	OUT|Out
+ultimate_interference	IN|In|Cutoff*|Mix|Scale|Drive	OUT|Out
+ultimate_fractional	IN|In|Cutoff*|Morph|Order|Drive	OUT|Out
+ultimate_gravity	IN|In|Cutoff*|Radius|Attraction|Drive	OUT|Out
+ultimate_elastic	IN|In|Cutoff*|Mix|Coupling|Drive	OUT|Out
+ultimate_ecosystem	IN|In|Cutoff*|Competition|Selectivity|Drive	OUT|Out
+ultimate_diodeLadder	IN|In|Cutoff*|Feedback|Thermal|Drive	OUT|Out
+ultimate_otaCascade	IN|In|Cutoff*|Feedback|Circuit Drive|Drive	OUT|Out
+ultimate_dualSection	IN|In|Cutoff*|Resonance|Separation|Drive	OUT|Out
+ultimate_topology	IN|In|Cutoff*|Morph|Routing|Drive	OUT|Out
+ultimate_organism	IN|In|Cutoff*|Decay|Coupling|Drive	OUT|Out
+ultimate_morphogenic	IN|In|Cutoff*|Inhibition|Growth|Drive	OUT|Out
+ultimate_sallen	IN|In|Cutoff*|Feedback|Circuit Drive|Drive	OUT|Out
+ultimate_twinT	IN|In|Cutoff*|Q|Depth|Drive	OUT|Out
+ultimate_tube	IN|In|Cutoff*|Circuit Drive|Bias|Drive	OUT|Out
+ultimate_zplane	IN|In|Cutoff*|Radius|Spread|Drive	OUT|Out
+ultimate_lattice	IN|In|Cutoff*|Decay|Geometry|Drive	OUT|Out
+ultimate_resonantFIR	IN|In|Cutoff*|Decay|Phase|Drive	OUT|Out
+ultimate_bridged	IN|In|Cutoff*|Bridge|Circuit Drive|Drive	OUT|Out
+ultimate_ladderTap	IN|In|Cutoff*|Feedback|Morph|Drive	OUT|Out
+ultimate_stateMorph	IN|In|Cutoff*|Coupling|Morph|Drive	OUT|Out
+ultimate_thermalRC	IN|In|Cutoff*|Heating|Circuit Drive|Drive	OUT|Out
+ultimate_cheby	IN|In|Cutoff*|Ripple|Morph|Drive	OUT|Out
+ultimate_median	IN|In|Cutoff*|Window|Rank|Drive	OUT|Out
+ultimate_wavelet	IN|In|Cutoff*|Depth|Tilt|Drive	OUT|Out
+ultimate_prediction	IN|In|Cutoff*|Adaptation|Mix|Drive	OUT|Out
+ultimate_combBank	IN|In|Cutoff*|Feedback|Spread|Drive	OUT|Out
+ultimate_diffusive	IN|In|Cutoff*|Coupling|Position|Drive	OUT|Out
+svf_cqlf	IN|In|Cutoff*|Resonance|Response	OUT|Out
+wdf_rlc	IN|In|Cutoff*|Resonance|Response	OUT|Out
+fractal_resonance	IN|In|Cutoff*|Resonance|Scale Tilt	OUT|Out
+temporal_morph	IN|In|Cutoff*|Resonance|Morph	OUT|Out
+phase_dimension	IN|In|Cutoff*|Low-pass Blend|Phase	OUT|Out
+svf	IN|In|Cutoff*|Resonance|Pitch*|FM*|Key Track (mod)|Drive (mod)|FM Amt (mod)	OUT|Out
+ladder	IN|In|Cutoff*|Resonance|Pitch*|FM*|Key Track (mod)|Drive (mod)|FM Amt (mod)	OUT|Out
+comb	IN|In|Pitch*|Feedback|FM*|Tune (mod)|Damping (mod)|Mix (mod)|Drive (mod)|FM Amt (mod)	OUT|Out
+formant	IN|In|Vowel|Shift|FM*|Resonance (mod)|Mix (mod)|Drive (mod)|FM Amt (mod)	OUT|Out
+allpass	IN|In|Freq*|FM*|Q (mod)|Drive (mod)|FM Amt (mod)	OUT|Out
+onepole	IN|In|Cutoff*|FM*|Drive (mod)|FM Amt (mod)	OUT|Out
+dc_block	IN|In|Drive (mod)	OUT|Out
+eq_band	IN|In|Freq|Gain|FM*|Q (mod)|Drive (mod)|FM Amt (mod)	OUT|Out
+spectral_suppressor	IN|In|Depth (mod)|Sharpness (mod)|Selectivity (mod)|Attack (mod)|Release (mod)|Focus Low (mod)|Focus High (mod)|Psychoacoustic (mod)|Mix (mod)|Output (mod)|Max Cut (mod)|Threshold (mod)	OUT|Out|Cut dB
+distortion	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_8	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_9	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_10	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_11	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_12	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_13	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_14	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_15	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_16	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_17	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_18	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_19	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_20	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_21	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_22	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_23	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_24	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_25	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_26	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_27	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_28	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_29	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+distortion_model_30	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+wavefolder	IN|In|Folds|Symmetry (mod)|Mix (mod)	OUT|Out
+bitcrush	IN|In|Bits|Rate|Mix (mod)	OUT|Out
+rectifier	IN|In	OUT|Out
+chebyshev	IN|In|H2 (mod)|H3 (mod)|H4 (mod)|H5 (mod)|H6 (mod)|Mix (mod)	OUT|Out
+circuit_dist	IN|In|Drive|Tone (mod)|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+ott	IN|In|Amount|Time|Input (mod)|Output (mod)|Low (mod)|Mid (mod)|High (mod)	OUT|Out|Gain dB
+volume_shaper	IN|In|Rate|Depth|Phase (mod)|Output (mod)|Smooth (mod)	OUT|Out|Envelope
+delay	IN|In|Time|Feedback|FM*|Damping (mod)|Low Cut (mod)|Mod Rate (mod)|Mod Depth (mod)|Mix (mod)|Width (mod)|R Offset (mod)|FM Amt (mod)|Right Time (mod)|Right Feedback (mod)	OUT|Out
+chorus	IN|In|Rate|Depth (mod)|Delay (mod)|Mix (mod)|Feedback (mod)	OUT|Out
+flanger	IN|In|Rate|Depth (mod)|Delay (mod)|Mix (mod)|Feedback (mod)	OUT|Out
+phaser	IN|In|Rate|Low (mod)|High (mod)|Feedback (mod)|Mix (mod)|Stereo (mod)	OUT|Out
+reverb	IN|In|Decay|Shimmer|Predelay (mod)|Size (mod)|Damping (mod)|Early (mod)|Mix (mod)|Width (mod)|Modulation (mod)|Low Cut (mod)|Diffusion (mod)|Bass Mult (mod)|Bass Freq (mod)|Damp Freq (mod)|High Cut (mod)	OUT|Out
+compressor	IN|In|Sidechain*|Threshold (mod)|Ratio (mod)|Attack (mod)|Release (mod)|Knee (mod)|Makeup (mod)|Mix (mod)|Detector HP (mod)|Soft Clip (mod)|Range (mod)|Lookahead (mod)|Stereo Link (mod)|Adaptive (mod)	OUT|Out|GR dB
+limiter	IN|In|Input (mod)|Ceiling (mod)|Release (mod)|Lookahead (mod)|Link (mod)|Output (mod)	OUT|Out|GR dB
+transient	IN|In|Attack (mod)|Sustain (mod)|Output (mod)|Body (mod)|Attack Time (mod)|Body Time (mod)|Sensitivity (mod)|Lookahead (mod)|Link (mod)|Focus (mod)|Mix (mod)	OUT|Out
+width	IN|In|Width|Mono Bass (mod)	OUT|Out
+tremolo	IN|In|Rate|Depth	OUT|Out
+freq_shift	IN|In|Shift|FM*|Mix (mod)|Stereo (mod)|FM Amt (mod)|Feedback (mod)|FB Delay (mod)	OUT|Out|Up|Down
+vocoder	IN|Carrier|Modulator|Band Mod|Resonance (mod)|Formant (mod)|Attack (mod)|Release (mod)|Mix (mod)|Output (mod)|Low (mod)|High (mod)|Sibilance (mod)|Brightness (mod)|Carrier Noise (mod)|Flatten (mod)|Smooth (mod)	OUT|Out
+eq3	IN|In|Low Gain (mod)|Low Freq (mod)|Mid Gain (mod)|Mid Freq (mod)|Mid Q (mod)|High Gain (mod)|High Freq (mod)|Output (mod)	OUT|Out
+modal	IN|Pitch*|Exciter|Gate*|Decay|Position|Brightness|Damping|Fine (mod)|Level (mod)|Inharmonic (mod)|Hardness (mod)|Exciter Lvl (mod)|Stereo (mod)|Variation (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+fm3	IN|Pitch*|Sync*|Op2 Level|Op3 Level|Feedback|FM*|Fine (mod)|Level (mod)|Op1 Ratio (mod)|Op1 Level (mod)|Op1 Feedback (mod)|Op2 Ratio (mod)|Op2 Feedback (mod)|Op3 Ratio (mod)|Op3 Feedback (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+sampler	IN|Pitch*|Gate*|Start|Pitch Mod|FM*|Speed|Scan|Formant|Fine (mod)|Level (mod)|End (mod)|Loop Start (mod)|Loop End (mod)|Crossfade (mod)|Velocity (mod)*|Attack (mod)|Release (mod)|FM Amt (mod)|Sample BPM (mod)|Transients (mod)|Grain Size (mod)|Density (mod)|Spray (mod)|Spread (mod)|Bell Freq (mod)|Bell Gain (mod)|Bell Q (mod)|Formant Amt (mod)|Grain Pitch Rand (mod)|Hold Resynth (mod)|Hold Motion (mod)|Hold Point (mod)|Hold Tilt (mod)|Hold Odd/Even (mod)|Hold Stretch (mod)	OUT|Out
+melodya	IN|Pitch*|Gate*|Start|Pitch Mod|FM*|Speed|Scan|Formant|Fine (mod)|Level (mod)|End (mod)|Loop Start (mod)|Loop End (mod)|Crossfade (mod)|Velocity (mod)*|Attack (mod)|Release (mod)|FM Amt (mod)|Sample BPM (mod)|Transients (mod)|Grain Size (mod)|Density (mod)|Spray (mod)|Spread (mod)|Bell Freq (mod)|Bell Gain (mod)|Bell Q (mod)|Formant Amt (mod)|Grain Pitch Rand (mod)|Hold Resynth (mod)|Hold Motion (mod)|Hold Point (mod)|Hold Tilt (mod)|Hold Odd/Even (mod)|Hold Stretch (mod)	OUT|Out
+resynth	IN|Pitch*|Gate*|Position|Formant|Speed|FM*|Morph|Fine (mod)|Level (mod)|Tonal (mod)|Noise (mod)|Blur (mod)|Brightness (mod)|Pitch Track (mod)|FM Amt (mod)|Stretch (mod)|Odd/Even (mod)|Detune (mod)|Stereo (mod)|Loop Start (mod)|Loop End (mod)	OUT|Out
+spectral_filter	IN|In|Cutoff*|Rez Freq*|Rez Amt|Pitch*|Freeze*|Width (mod)|Slope (mod)|Key Track (mod)|Rez Width (mod)|Rez Key (mod)|Tilt (mod)|Smear (mod)|Mix (mod)|Output (mod)|Drive (mod)	OUT|Out
+gen_pulse_weave	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_luck_gate	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_weightless_dice	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_cycle_key	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_accent_bloom	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_drift_walk	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_chaos_seed	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_tonic_spark	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_root_journey	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_organic_flow	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_phase_journey	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_memory_latch	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_pattern_fern	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_meter_braid	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_echo_pulse	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_grace_spark	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_rhythm_prism	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_pulse_mutation	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_context_luck	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_bias_orbit	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_event_trail	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_cell_bloom	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_motif_drift	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_chord_compass	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_scale_harbor	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_answer_line	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_bass_atlas	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_voice_thread	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_motif_vault	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_pitch_ribbon	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_gesture_tide	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+gen_patch_compass	IN|Clock*|Reset*|Freeze*|Value|Amount (mod)	OUT|Value|Gate
+chronoflow	IN|In|Mix Mod|Mix (mod)|Swing (mod)|Smooth (mod)|Feedback (mod)|Drive (mod)|Tone (mod)	OUT|Out
+sequencer	IN|Run*|Clock*|Reset*|Swing (mod)|Gate (mod)*|Velocity (mod)*|Humanize Time (mod)|Humanize Vel (mod)|Octave Jump (mod)|Density (mod)|Ratchet Decay (mod)|Strum (mod)	OUT|Pitch|Gate|Velocity|Trigger|Step|Loop
+crossmod	IN|Pitch*|Amount|Ratio B|Sync*|FM*|Fine (mod)|Level (mod)|Detune B (mod)|Mix A/B (mod)|FM Amt (mod)|A to B (mod)|B to A (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out|A|B
+am	IN|In|Mod|Pitch*|Rate|Depth|Ratio (mod)|Mix (mod)	OUT|Out
+ringmod	IN|In|Mod|Pitch*|Rate|Mix|Ratio (mod)|Leak (mod)	OUT|Out
+complex_osc	IN|Pitch*|Gate*|Timbre|Index|FM*|Fine (mod)|Level (mod)|Shape (mod)|Symmetry (mod)|Order (mod)|Mod Ratio (mod)|Mod Freq (mod)|AM (mod)|Timbre Mod (mod)|LPG Decay (mod)|LPG Res (mod)|Drift (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out|Mod Osc|LPG Env
+waveshaper	IN|In|Drive|Bias|Output (mod)|Mix (mod)|Curve 1 X|Curve 1 Y|Curve 1 Tension|Curve 2 X|Curve 2 Y|Curve 2 Tension|Curve 3 X|Curve 3 Y|Curve 3 Tension|Curve 4 X|Curve 4 Y|Curve 4 Tension	OUT|Out
+script	IN|Pitch*|Gate*|In	OUT|Out|Env
+trance_gate	IN|In|Depth|Mix|Attack (mod)|Length (mod)|Release (mod)|Swing (mod)|Step 1 (mod)|Step 2 (mod)|Step 3 (mod)|Step 4 (mod)|Step 5 (mod)|Step 6 (mod)|Step 7 (mod)|Step 8 (mod)|Step 9 (mod)|Step 10 (mod)|Step 11 (mod)|Step 12 (mod)|Step 13 (mod)|Step 14 (mod)|Step 15 (mod)|Step 16 (mod)|Step 17 (mod)|Step 18 (mod)|Step 19 (mod)|Step 20 (mod)|Step 21 (mod)|Step 22 (mod)|Step 23 (mod)|Step 24 (mod)|Step 25 (mod)|Step 26 (mod)|Step 27 (mod)|Step 28 (mod)|Step 29 (mod)|Step 30 (mod)|Step 31 (mod)|Step 32 (mod)	OUT|Out|Gate Env
+mpe	IN	OUT|Pitch|Bend|Pressure|Slide|Strike|Lift|Gate
+group	IN	OUT
+spectral_macro	IN	OUT
+oversample	IN	OUT
+group_in	IN	OUT|In
+group_out	IN|Out	OUT
+voice_stack	IN|Pitch*	OUT|Index|Spread|Pitch|Pan|Count
+midi_out	IN|Pitch*|Gate*|Velocity*	OUT
+cpp_code	IN|In|CutoffMod	OUT|Out
+vector_synth	IN|Pitch*|X|Y|Fine (mod)|Level (mod)|A Position (mod)|B Position (mod)|C Position (mod)|D Position (mod)|Env Time (mod)|Env Amount (mod)|P0 X (mod)|P0 Y (mod)|P1 X (mod)|P1 Y (mod)|P2 X (mod)|P2 Y (mod)|P3 X (mod)|P3 Y (mod)|P4 X (mod)|P4 Y (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out|X|Y
+macro_osc	IN|Pitch*|Gate*|Harmonics|Timbre|Morph|Fine (mod)|Level (mod)|LPG Decay (mod)|LPG Color (mod)|Aux to Out (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out|Aux
+tidal_mod	IN|Trig*|V/Oct*|Freq|Shape|Slope|Smooth|Shift (mod)	OUT|Out 1|Out 2|Out 3|Out 4|EOC
+random_sampler	IN|Clock*|Deja Vu|Spread|Bias|Rate (0 = clock in) (mod)|T Bias (mod)|T Jitter (mod)|X Steps (mod)	OUT|T1|T2|Clock|X1|X2|X3|Pitch
+topo_drums	IN|Clock*|Reset*|Map X|Map Y|Chaos|BD Density (mod)|SD Density (mod)|HH Density (mod)|Swing (mod)|Tempo (mod)	OUT|BD|SD|HH|Accent
+meta_mod	IN|Carrier|Modulator|Algorithm|Timbre|Pitch*|Level 1 (mod)|Level 2 (mod)	OUT|Out|Aux
+segment_gen	IN|Gate*|Time Mod|S1 Level (mod)|S1 Time (mod)|S1 Shape (mod)|S2 Level (mod)|S2 Time (mod)|S2 Shape (mod)|S3 Level (mod)|S3 Time (mod)|S3 Shape (mod)|S4 Level (mod)|S4 Time (mod)|S4 Shape (mod)|S5 Level (mod)|S5 Time (mod)|S5 Shape (mod)|S6 Level (mod)|S6 Time (mod)|S6 Shape (mod)|Time Scale (mod)	OUT|Out|EOC|Segment
+z_delay	IN|In	OUT|Out
+delay_line	IN|In|Time|Feedback (mod)|Mix (mod)	OUT|Out
+integrator	IN|In|Reset*|Gain (mod)|Leak (mod)	OUT|Out
+differentiator	IN|In|Gain (mod)	OUT|Out
+edge_detect	IN|In|Threshold (mod)|Pulse (mod)	OUT|Trig
+change_detect	IN|In|Tolerance (mod)|Pulse (mod)	OUT|Trig
+schmitt	IN|In|High (mod)|Low (mod)	OUT|Gate
+compare	IN|A|B|Tolerance (mod)	OUT|Out
+math_fn	IN|In	OUT|Out
+wrap_fold	IN|In|Low|High	OUT|Out
+peak_hold	IN|In|Hold (mod)|Decay (mod)	OUT|Peak
+sr_info	IN	OUT|Rate|Nyquist|1 / SR
+biquad	IN|In|Freq|Q|Gain|Drive (mod)	OUT|Out
+router	IN|In|Select|Fade (mod)	OUT|Out 1|Out 2|Out 3|Out 4|Out 5|Out 6|Out 7|Out 8
+gate_switch	IN|A|B|Gate*|Fade (mod)	OUT|Out
+switch	IN|Select|Next*|In 1|In 2|In 3|In 4|In 5|In 6|In 7|In 8|In 9|In 10|In 11|In 12|In 13|In 14|In 15|In 16|In 17|In 18|In 19|In 20|In 21|In 22|In 23|In 24|In 25|In 26|In 27|In 28|In 29|In 30|In 31|In 32|In 33|In 34|In 35|In 36|In 37|In 38|In 39|In 40|In 41|In 42|In 43|In 44|In 45|In 46|In 47|In 48|In 49|In 50|In 51|In 52|In 53|In 54|In 55|In 56|In 57|In 58|In 59|In 60|In 61|In 62	OUT|Out
+xfade	IN|Position|In 1|In 2|In 3|In 4|In 5|In 6|In 7|In 8|In 9|In 10|In 11|In 12|In 13|In 14|In 15|In 16|In 17|In 18|In 19|In 20|In 21|In 22|In 23|In 24|In 25|In 26|In 27|In 28|In 29|In 30|In 31|In 32|In 33|In 34|In 35|In 36|In 37|In 38|In 39|In 40|In 41|In 42|In 43|In 44|In 45|In 46|In 47|In 48|In 49|In 50|In 51|In 52|In 53|In 54|In 55|In 56|In 57|In 58|In 59|In 60|In 61|In 62|In 63	OUT|Out
+arith	IN|A|B	OUT|Out
+tri_math	IN|A|B|C	OUT|Out
+remap	IN|In|In Lo|In Hi|Out Lo|Out Hi|Curve (mod)	OUT|Out
+window_fn	IN|Phase|Shape	OUT|Out
+polynomial	IN|In|Range (mod)|c0 (mod)|c1 (mod)|c2 (mod)|c3 (mod)|c4 (mod)|c5 (mod)|c6 (mod)|c7 (mod)	OUT|Out
+complex_math	IN|A Re|A Im|B Re|B Im	OUT|Re|Im|Abs|Arg
+blep	IN|In|Phase|Edge Pos	OUT|Out
+memory	IN|In|Write*|Write Pos|Read Pos|Clear*	OUT|Out
+timer	IN|Trig*|Length (mod)	OUT|Time|Ramp|Gate
+glide	IN|Pitch*|Glide (mod)	OUT|Pitch
+spec_denoise	IN|In|Learn*|Threshold (mod)*|Reduction (mod)*|Adaptive (mod)|Smooth (mod)*|Freq Smooth (mod)|Tilt (mod)|Mix (mod)|Output (mod)	OUT|Out|Noise
+spec_pitch	IN|In|Pitch*|Shift|Fine (mod)|Formant Shift (mod)*|Mix (mod)|Output (mod)	OUT|Out
+spec_delay	IN|In|Time|Freeze*|Tilt (mod)|Spread (mod)|Feedback (mod)*|Damp (mod)|Mix (mod)|Output (mod)	OUT|Out
+spec_morph	IN|A|B|Morph|Resolution (mod)*|Smooth (mod)*|Mix (mod)|Output (mod)	OUT|Out
+spec_dynamics	IN|In|Side|Threshold (mod)*|Depth (mod)*|Ratio (mod)|Sharpness (mod)|Attack (mod)|Release (mod)|Low (mod)|High (mod)|Mix (mod)|Output (mod)	OUT|Out
+spec_split	IN|In|Separation (mod)*|Tonal Gain (mod)|Transient Gain (mod)|Noise Gain (mod)|Output (mod)	OUT|Tonal|Transient|Noise
+spec_smear	IN|In|Blur|Freeze*|Phase (mod)*|Scatter (mod)|Sparse (mod)|Shimmer (mod)|Tilt (mod)|Mix (mod)|Output (mod)	OUT|Out
+spec_features	IN|In|Smooth (mod)*	OUT|Centroid|Flatness|Loudness|Flux|Peak|Thru
+resynth_x	IN|Pitch*|Gate*|Position|Speed|Morph|Latent X|Latent Y|Formant Shift|Freeze*|Neural|Drift|Stretch|Brightness|LUT Amount|Fine (mod)|Level (mod)|Loop Start (mod)|Loop End (mod)|Loop Fade (mod)|Tonal (mod)|Noisiness (mod)|Transients (mod)|Pitch Track (mod)|Harmonic Lock (mod)|Formant (mod)|Blur (mod)|Detune (mod)|Stereo (mod)|Attack (mod)|Release (mod)|LUT Freq Offset (mod)|LUT Level Offset (mod)|Field Amount (mod)|Field Attack (mod)|Attack Tilt (mod)|Field Decay (mod)|Decay Tilt (mod)|Field Sustain (mod)|Field Rate (mod)|Rate Spread (mod)|Phase Spread (mod)|Field Amp LFO (mod)|Field Pitch LFO (mod)|Field Odd/Even (mod)|Field Focus (mod)|Field Width (mod)|Beat Lock (mod)|Detune Tilt (mod)|Detune Random (mod)|Tone/Noise (mod)|Real/Synthetic (mod)	OUT|Out
+ml_osc	IN|Pitch*|Gate*|Position|Speed|Morph|Latent X|Latent Y|Formant Shift|Freeze*|Neural|Drift|Stretch|Brightness|LUT Amount|Fine (mod)|Level (mod)|Loop Start (mod)|Loop End (mod)|Loop Fade (mod)|Tonal (mod)|Noisiness (mod)|Transients (mod)|Pitch Track (mod)|Harmonic Lock (mod)|Formant (mod)|Blur (mod)|Detune (mod)|Stereo (mod)|Attack (mod)|Release (mod)|LUT Freq Offset (mod)|LUT Level Offset (mod)|Field Amount (mod)|Field Attack (mod)|Attack Tilt (mod)|Field Decay (mod)|Decay Tilt (mod)|Field Sustain (mod)|Field Rate (mod)|Rate Spread (mod)|Phase Spread (mod)|Field Amp LFO (mod)|Field Pitch LFO (mod)|Field Odd/Even (mod)|Field Focus (mod)|Field Width (mod)|Beat Lock (mod)|Detune Tilt (mod)|Detune Random (mod)|Tone/Noise (mod)|Real/Synthetic (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+midi_cc_in	IN|Smooth (mod)	OUT|Value|Gate|Trigger
+midi_program_in	IN	OUT|Program|Norm|Trigger
+midi_ctrl_out	IN|Value|Interval (mod)	OUT
+table_rec	IN|In|Rec*|Reset*|Length (mod)|Feedback (mod)	OUT|Out|Phase|Recording
+table_read	IN|Pos|Speed|Restart*	OUT|Out|Length
+fft_bins_in	IN|Re|Im|Mag|Phase|Bin|Hz	OUT|Re|Im|Mag|Phase|Bin|Hz
+fft_bins_out	IN|Re / Mag|Im / Phase	OUT
+fft_frame_delay	IN|In|Feedback (mod)*	OUT|Out
+analog_filter	IN|In|Cutoff*|Resonance|Pitch*|Drive (mod)|Key Track (mod)	OUT|Out
+tilt_eq	IN|In|Tilt|Center (mod)|Output (mod)|Drive (mod)	OUT|Out
+dyn_eq	IN|In|Sidechain*|Freq (mod)|Q (mod)|Threshold (mod)|Ratio (mod)|Range (mod)|Attack (mod)|Release (mod)|Drive (mod)	OUT|Out|Gain dB
+long_delay	IN|In|Freeze*|Time (mod)|Beats (mod)|Feedback (mod)|Low Cut (mod)|High Cut (mod)|Mix (mod)	OUT|Out
+diffuser	IN|In|Size (mod)|Diffusion (mod)|Mod (mod)|Mix (mod)	OUT|Out
+pitch_delay	IN|In|Pitch*|Window (mod)|Time (mod)|Feedback (mod)|Tone (mod)|Mix (mod)	OUT|Out
+probability	IN|Gate*|Probability	OUT|A|B
+gate_repeat	IN|Gate*|Rate (mod)|Gate Mod (mod)	OUT|Out
+gate_length	IN|Trigger*|Length (mod)	OUT|Gate
+clock_quant	IN|Trigger*|Pulse (mod)	OUT|Out
+clock_mult	IN|Clock*	OUT|Out
+euclid	IN|Clock*|Reset*	OUT|Gate|Accent|Step
+shift_register	IN|Clock*|Change|Range (mod)	OUT|Value|Gate
+burst	IN|Trigger*|Rate (mod)|Gate (mod)*	OUT|Out|Done
+pitch_track	IN|In|Min Hz (mod)|Max Hz (mod)|Threshold (mod)|Smooth (mod)	OUT|Pitch|Hz|Confidence|Voiced
+onset	IN|In|Sensitivity (mod)|Floor (mod)|Hold (mod)	OUT|Trigger|Strength
+loudness	IN|In|Target (mod)	OUT|Momentary|Short-term|Gain to Target
+zero_cross	IN|In|Smooth (mod)	OUT|Hz|Trigger
+voice_select	IN|In	OUT|Out|Active
+send	IN|In|Level (mod)	OUT|Bus
+receive	IN|Bus|Level (mod)	OUT|Out
+lp_eq	IN|In|Low Cut (mod)|Low Shelf (mod)|LS Gain (mod)|Peak 1 (mod)|P1 Gain (mod)|P1 Q (mod)|Peak 2 (mod)|P2 Gain (mod)|P2 Q (mod)|High Shelf (mod)|HS Gain (mod)|High Cut (mod)|Output (mod)|Drive (mod)	OUT|Out
+swing	IN|Gate*|Amount	OUT|Out
+allpass_delay	IN|In|Time|Gain (mod)|Mod Depth (mod)|Mod Rate (mod)	OUT|Out
+spectrum_view	IN|In|Range (mod)|Tilt (mod)|Smooth (mod)	OUT
+xy_view	IN|In|Y|Zoom (mod)	OUT
+scope4	IN|1|2|3|4|Time (mod)|Range (mod)	OUT
+shape_filter	IN|In|Pitch*|Drive (mod)|Shape (mod)|Character (mod)|Bias (mod)|Cutoff (mod)|Resonance (mod)|Key Track (mod)|Mix (mod)|Output (mod)	OUT|Out
+reverser	IN|In|Gate*|Time (mod)|Fade (mod)|Speed (mod)|Feedback (mod)|Mix (mod)	OUT|Out
+am_rm	IN|In|Carrier|Pitch*|Freq (mod)|Ratio (mod)|AM-RM (mod)|Depth (mod)|Stereo (mod)|Mix (mod)	OUT|Out
+stutter	IN|In|Gate*|Chance (mod)|Decay (mod)|Pitch (mod)*|Shrink (mod)|Reverse (mod)|Gate Mod (mod)|Smooth (mod)|Mix (mod)	OUT|Out
+mangler	IN|In|Enable*|Chaos (mod)|Stutter (mod)|Reverse (mod)|Crush (mod)|Tape Stop (mod)|Pitch (mod)*|Dropout (mod)|Filter (mod)|Ring (mod)|Intensity (mod)|Smooth (mod)|Mix (mod)	OUT|Out
+ms_band_split	IN|In|Cross 1 (mod)|Cross 2 (mod)|Cross 3 (mod)|Cross 4 (mod)|Drive (mod)	OUT|Mid 1|Side 1|Mid 2|Side 2|Mid 3|Side 3|Mid 4|Side 4
+ms_band_merge	IN|Mid 1|Side 1|Mid 2|Side 2|Mid 3|Side 3|Mid 4|Side 4|Mid 1 Mod (mod)|Mid 2 Mod (mod)|Mid 3 Mod (mod)|Mid 4 Mod (mod)|Side 1 Mod (mod)|Side 2 Mod (mod)|Side 3 Mod (mod)|Side 4 Mod (mod)|Width (mod)|Output (mod)	OUT|Out
+ms_tool	IN|In|Mid (mod)|Side (mod)|Width (mod)|Bass Mono (mod)|Balance (mod)|Output (mod)	OUT|Out
+pro_eq	IN|In|Sidechain*|B1 Freq (mod)|B1 Gain (mod)|B1 Q (mod)|B1 Dyn Range (mod)|B1 Dyn Thr (mod)|B2 Freq (mod)|B2 Gain (mod)|B2 Q (mod)|B2 Dyn Range (mod)|B2 Dyn Thr (mod)|B3 Freq (mod)|B3 Gain (mod)|B3 Q (mod)|B3 Dyn Range (mod)|B3 Dyn Thr (mod)|B4 Freq (mod)|B4 Gain (mod)|B4 Q (mod)|B4 Dyn Range (mod)|B4 Dyn Thr (mod)|B5 Freq (mod)|B5 Gain (mod)|B5 Q (mod)|B5 Dyn Range (mod)|B5 Dyn Thr (mod)|B6 Freq (mod)|B6 Gain (mod)|B6 Q (mod)|B6 Dyn Range (mod)|B6 Dyn Thr (mod)|B7 Freq (mod)|B7 Gain (mod)|B7 Q (mod)|B7 Dyn Range (mod)|B7 Dyn Thr (mod)|B8 Freq (mod)|B8 Gain (mod)|B8 Q (mod)|B8 Dyn Range (mod)|B8 Dyn Thr (mod)|Attack (mod)|Release (mod)|Output (mod)|T/S Sensitivity (mod)|T/S Release (mod)|B1 Ratio (mod)|B2 Ratio (mod)|B3 Ratio (mod)|B4 Ratio (mod)|B5 Ratio (mod)|B6 Ratio (mod)|B7 Ratio (mod)|B8 Ratio (mod)|Drive (mod)|B9 Freq (mod)|B9 Gain (mod)|B9 Q (mod)|B9 Dyn Range (mod)|B9 Dyn Thr (mod)|B9 Ratio (mod)|B10 Freq (mod)|B10 Gain (mod)	OUT|Out
+pitch_shifter	IN|In|Pitch*|Pitch Mod (mod)|Fine (mod)|Formant (mod)|Transients (mod)|Mix (mod)|Breath (mod)	OUT|Out
+formant_shifter	IN|In|Formant (mod)|Detail (mod)|Mix (mod)|Output (mod)|Breath (mod)	OUT|Out
+band_split	IN|In|Cross 1 (mod)|Cross 2 (mod)|Cross 3 (mod)|Cross 4 (mod)|Drive (mod)	OUT|Band 1|Band 2|Band 3|Band 4|Band 5
+band_merge	IN|Band 1|Band 2|Band 3|Band 4|Band 5|Gain 1 (mod)|Gain 2 (mod)|Gain 3 (mod)|Gain 4 (mod)|Gain 5 (mod)|Output (mod)	OUT|Out
+phase_shaper	IN|Pitch*|PM|FM*|Fine (mod)|Level (mod)|D (mod)|V (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+feedback_fm	IN|Pitch*|PM|FM*|Fine (mod)|Level (mod)|Feedback (mod)|Ratio (mod)|Index (mod)|Op2 Feedback (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+loop_osc	IN|Pitch*|PM|Gate*|Exciter|FM*|Fine (mod)|Level (mod)|Decay (mod)|Damping (mod)|Stiffness (mod)|Drive (mod)|Excite (mod)|Position (mod)|Noise (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+chaos_osc	IN|Pitch*|PM|FM*|Fine (mod)|Level (mod)|Chaos (mod)|Character (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+wave_terrain	IN|Pitch*|PM|FM*|Fine (mod)|Level (mod)|Radius (mod)|Centre X (mod)|Centre Y (mod)|Ellipse (mod)|Rotation (mod)|Warp (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+scanned	IN|Pitch*|PM|Gate*|Force|FM*|Fine (mod)|Level (mod)|Stiffness (mod)|Damping (mod)|Centering (mod)|Speed (mod)|Excite (mod)|Width (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+pulsar	IN|Pitch*|PM|FM*|Fine (mod)|Level (mod)|Formant (mod)|Ratio (mod)|Cycles (mod)|Formant 2 (mod)|F2 Mix (mod)|Mask (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+adaa_warp_osc	IN|Pitch*|PM|Sync*|FM*|Fine (mod)|Level (mod)|Amount (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+arpeggiator	IN|Gate (mod)*|Swing (mod)|Rests (mod)|Free BPM (mod)	OUT|Pitch|Gate|Velocity
+chord	IN|Balance (mod)	OUT|Pitch|Gate|Velocity
+strum	IN|Time (mod)|Window (mod)|Velocity Ramp (mod)|Acceleration (mod)	OUT|Pitch|Gate|Velocity
+humanize	IN|Timing (mod)|Velocity (mod)*|Length (mod)|Chance (mod)	OUT|Pitch|Gate|Velocity
+pitch_follower	IN|In|Threshold (mod)|Gate (mod)*|Glide (mod)|Retune (mod)	OUT|Pitch|Gate|Clarity|Level|Correction|Hz
+tuner	IN|In	OUT|Out|Pitch|Cents
+neural_net	IN|In 1|In 2|In 3|In 4|Target 1|Target 2|Target 3|Target 4|Teach*|Clear*|Morph|Drive (mod)|Smooth (mod)	OUT|Out 1|Out 2|Out 3|Out 4|Loss
+xyzh	IN|Source 1|Source 2|Source 3|Source 4|Source 5|Source 6|Source 7|Source 8|X|Y|Z|H|Speed (mod)|Depth (mod)|Level (mod)	OUT|Mix|X|Y|Z|W1|W2|W3|W4|W5|W6|W7|W8
+signal_analyzer	IN|In|Return|Test Freq (mod)|Test Level (mod)|Scope Time (mod)	OUT|Thru|Test|Loudness|Correlation
+mod_matrix	IN|In 1|In 2|In 3|In 4|In 5|In 6|In 7|In 8|S1 Amount (mod)|S1 Curve (mod)|S1 Lag (mod)|S2 Amount (mod)|S2 Curve (mod)|S2 Lag (mod)|S3 Amount (mod)|S3 Curve (mod)|S3 Lag (mod)|S4 Amount (mod)|S4 Curve (mod)|S4 Lag (mod)|S5 Amount (mod)|S5 Curve (mod)|S5 Lag (mod)|S6 Amount (mod)|S6 Curve (mod)|S6 Lag (mod)|S7 Amount (mod)|S7 Curve (mod)|S7 Lag (mod)|S8 Amount (mod)|S8 Curve (mod)|S8 Lag (mod)|S9 Amount (mod)|S9 Curve (mod)|S9 Lag (mod)|S10 Amount (mod)|S10 Curve (mod)|S10 Lag (mod)|S11 Amount (mod)|S11 Curve (mod)|S11 Lag (mod)|S12 Amount (mod)|S12 Curve (mod)|S12 Lag (mod)|S13 Amount (mod)|S13 Curve (mod)|S13 Lag (mod)|S14 Amount (mod)|S14 Curve (mod)|S14 Lag (mod)|S15 Amount (mod)|S15 Curve (mod)|S15 Lag (mod)|S16 Amount (mod)|S16 Curve (mod)|S16 Lag (mod)	OUT|Dest 1|Dest 2|Dest 3|Dest 4|Dest 5|Dest 6|Dest 7|Dest 8
+matrix10	IN|Pitch*|Gate*|Morph|Depth|FM*|Fine (mod)|Level (mod)|Feedback Tame (mod)|Spread (mod)|Drift (mod)|Key Scale (mod)|Seed Life (mod)|Mutation (mod)|Op1 Ratio (mod)|Op1 Fine (mod)|Op1 Level (mod)|Op1 Out (mod)|Op1 Pan (mod)|Op1 Fixed Hz (mod)|Op1 Attack (mod)|Op1 Decay (mod)|Op1 Sustain (mod)|Op1 Release (mod)|Op1 Vel (mod)|Op2 Ratio (mod)|Op2 Fine (mod)|Op2 Level (mod)|Op2 Out (mod)|Op2 Pan (mod)|Op2 Fixed Hz (mod)|Op2 Attack (mod)|Op2 Decay (mod)|Op2 Sustain (mod)|Op2 Release (mod)|Op2 Vel (mod)|Op3 Ratio (mod)|Op3 Fine (mod)|Op3 Level (mod)|Op3 Out (mod)|Op3 Pan (mod)|Op3 Fixed Hz (mod)|Op3 Attack (mod)|Op3 Decay (mod)|Op3 Sustain (mod)|Op3 Release (mod)|Op3 Vel (mod)|Op4 Ratio (mod)|Op4 Fine (mod)|Op4 Level (mod)|Op4 Out (mod)|Op4 Pan (mod)|Op4 Fixed Hz (mod)|Op4 Attack (mod)|Op4 Decay (mod)|Op4 Sustain (mod)|Op4 Release (mod)|Op4 Vel (mod)|Op5 Ratio (mod)|Op5 Fine (mod)|Op5 Level (mod)|Op5 Out (mod)|Op5 Pan (mod)|Op5 Fixed Hz (mod)|Op5 Attack (mod)	OUT|Out
+graph_region	IN|In	OUT|Out
+equation	IN|In|FM*|A|B|C|D|Gain (mod)	OUT|Out
+graph_control	IN	OUT|Out
+universal_filter__ultimate_fractal	IN|In|Cutoff*|Weight|Scale|Drive	OUT|Out
+universal_filter__ultimate_attractor	IN|In|Cutoff*|Morph|Orbit|Drive	OUT|Out
+universal_filter__ultimate_diffusion	IN|In|Cutoff*|Reaction|Diffusion|Drive	OUT|Out
+universal_filter__ultimate_memory	IN|In|Cutoff*|Morph|Memory|Drive	OUT|Out
+universal_filter__ultimate_optical	IN|In|Cutoff*|Sensitivity|Light|Drive	OUT|Out
+universal_filter__ultimate_diode	IN|In|Cutoff*|Current|Thermal Scale|Drive	OUT|Out
+universal_filter__ultimate_ota	IN|In|Cutoff*|Damping|Circuit Drive|Drive	OUT|Out
+universal_filter__ultimate_transistor	IN|In|Cutoff*|Feedback|Thermal|Drive	OUT|Out
+universal_filter__ultimate_cmos	IN|In|Cutoff*|Feedback|Bias|Drive	OUT|Out
+universal_filter__ultimate_twin	IN|In|Cutoff*|Resonance|Separation|Drive	OUT|Out
+universal_filter__ultimate_dispersion	IN|In|Cutoff*|Mix|Spread|Drive	OUT|Out
+universal_filter__ultimate_mobius	IN|In|Cutoff*|Radius|Transform|Drive	OUT|Out
+universal_filter__ultimate_cellular	IN|In|Cutoff*|Depth|Rule|Drive	OUT|Out
+universal_filter__ultimate_interference	IN|In|Cutoff*|Mix|Scale|Drive	OUT|Out
+universal_filter__ultimate_fractional	IN|In|Cutoff*|Morph|Order|Drive	OUT|Out
+universal_filter__ultimate_gravity	IN|In|Cutoff*|Radius|Attraction|Drive	OUT|Out
+universal_filter__ultimate_elastic	IN|In|Cutoff*|Mix|Coupling|Drive	OUT|Out
+universal_filter__ultimate_ecosystem	IN|In|Cutoff*|Competition|Selectivity|Drive	OUT|Out
+universal_filter__ultimate_diodeLadder	IN|In|Cutoff*|Feedback|Thermal|Drive	OUT|Out
+universal_filter__ultimate_otaCascade	IN|In|Cutoff*|Feedback|Circuit Drive|Drive	OUT|Out
+universal_filter__ultimate_dualSection	IN|In|Cutoff*|Resonance|Separation|Drive	OUT|Out
+universal_filter__ultimate_topology	IN|In|Cutoff*|Morph|Routing|Drive	OUT|Out
+universal_filter__ultimate_organism	IN|In|Cutoff*|Decay|Coupling|Drive	OUT|Out
+universal_filter__ultimate_morphogenic	IN|In|Cutoff*|Inhibition|Growth|Drive	OUT|Out
+universal_filter__ultimate_sallen	IN|In|Cutoff*|Feedback|Circuit Drive|Drive	OUT|Out
+universal_filter__ultimate_twinT	IN|In|Cutoff*|Q|Depth|Drive	OUT|Out
+universal_filter__ultimate_tube	IN|In|Cutoff*|Circuit Drive|Bias|Drive	OUT|Out
+universal_filter__ultimate_zplane	IN|In|Cutoff*|Radius|Spread|Drive	OUT|Out
+universal_filter__ultimate_lattice	IN|In|Cutoff*|Decay|Geometry|Drive	OUT|Out
+universal_filter__ultimate_resonantFIR	IN|In|Cutoff*|Decay|Phase|Drive	OUT|Out
+universal_filter__ultimate_bridged	IN|In|Cutoff*|Bridge|Circuit Drive|Drive	OUT|Out
+universal_filter__ultimate_ladderTap	IN|In|Cutoff*|Feedback|Morph|Drive	OUT|Out
+universal_filter__ultimate_stateMorph	IN|In|Cutoff*|Coupling|Morph|Drive	OUT|Out
+universal_filter__ultimate_thermalRC	IN|In|Cutoff*|Heating|Circuit Drive|Drive	OUT|Out
+universal_filter__ultimate_cheby	IN|In|Cutoff*|Ripple|Morph|Drive	OUT|Out
+universal_filter__ultimate_median	IN|In|Cutoff*|Window|Rank|Drive	OUT|Out
+universal_filter__ultimate_wavelet	IN|In|Cutoff*|Depth|Tilt|Drive	OUT|Out
+universal_filter__ultimate_prediction	IN|In|Cutoff*|Adaptation|Mix|Drive	OUT|Out
+universal_filter__ultimate_combBank	IN|In|Cutoff*|Feedback|Spread|Drive	OUT|Out
+universal_filter__ultimate_diffusive	IN|In|Cutoff*|Coupling|Position|Drive	OUT|Out
+universal_filter__svf_cqlf	IN|In|Cutoff*|Resonance|Response	OUT|Out
+universal_filter__wdf_rlc	IN|In|Cutoff*|Resonance|Response	OUT|Out
+universal_filter__fractal_resonance	IN|In|Cutoff*|Resonance|Scale Tilt	OUT|Out
+universal_filter__temporal_morph	IN|In|Cutoff*|Resonance|Morph	OUT|Out
+universal_filter__phase_dimension	IN|In|Cutoff*|Low-pass Blend|Phase	OUT|Out
+universal_filter__ladder	IN|In|Cutoff*|Resonance|Pitch*|FM*|Key Track (mod)|Drive (mod)|FM Amt (mod)	OUT|Out
+universal_filter__comb	IN|In|Pitch*|Feedback|FM*|Tune (mod)|Damping (mod)|Mix (mod)|Drive (mod)|FM Amt (mod)	OUT|Out
+universal_filter__formant	IN|In|Vowel|Shift|FM*|Resonance (mod)|Mix (mod)|Drive (mod)|FM Amt (mod)	OUT|Out
+universal_filter__allpass	IN|In|Freq*|FM*|Q (mod)|Drive (mod)|FM Amt (mod)	OUT|Out
+universal_filter__onepole	IN|In|Cutoff*|FM*|Drive (mod)|FM Amt (mod)	OUT|Out
+universal_filter__dc_block	IN|In|Drive (mod)	OUT|Out
+universal_filter__eq_band	IN|In|Freq|Gain|FM*|Q (mod)|Drive (mod)|FM Amt (mod)	OUT|Out
+universal_filter__spectral_filter	IN|In|Cutoff*|Rez Freq*|Rez Amt|Pitch*|Freeze*|Width (mod)|Slope (mod)|Key Track (mod)|Rez Width (mod)|Rez Key (mod)|Tilt (mod)|Smear (mod)|Mix (mod)|Output (mod)|Drive (mod)	OUT|Out
+universal_filter__biquad	IN|In|Freq|Q|Gain|Drive (mod)	OUT|Out
+universal_filter__analog_filter	IN|In|Cutoff*|Resonance|Pitch*|Drive (mod)|Key Track (mod)	OUT|Out
+universal_filter__ms_band_split	IN|In|Cross 1 (mod)|Cross 2 (mod)|Cross 3 (mod)|Cross 4 (mod)|Drive (mod)	OUT|Mid 1|Side 1|Mid 2|Side 2|Mid 3|Side 3|Mid 4|Side 4
+universal_filter__pro_eq	IN|In|Sidechain*|B1 Freq (mod)|B1 Gain (mod)|B1 Q (mod)|B1 Dyn Range (mod)|B1 Dyn Thr (mod)|B2 Freq (mod)|B2 Gain (mod)|B2 Q (mod)|B2 Dyn Range (mod)|B2 Dyn Thr (mod)|B3 Freq (mod)|B3 Gain (mod)|B3 Q (mod)|B3 Dyn Range (mod)|B3 Dyn Thr (mod)|B4 Freq (mod)|B4 Gain (mod)|B4 Q (mod)|B4 Dyn Range (mod)|B4 Dyn Thr (mod)|B5 Freq (mod)|B5 Gain (mod)|B5 Q (mod)|B5 Dyn Range (mod)|B5 Dyn Thr (mod)|B6 Freq (mod)|B6 Gain (mod)|B6 Q (mod)|B6 Dyn Range (mod)|B6 Dyn Thr (mod)|B7 Freq (mod)|B7 Gain (mod)|B7 Q (mod)|B7 Dyn Range (mod)|B7 Dyn Thr (mod)|B8 Freq (mod)|B8 Gain (mod)|B8 Q (mod)|B8 Dyn Range (mod)|B8 Dyn Thr (mod)|Attack (mod)|Release (mod)|Output (mod)|T/S Sensitivity (mod)|T/S Release (mod)|B1 Ratio (mod)|B2 Ratio (mod)|B3 Ratio (mod)|B4 Ratio (mod)|B5 Ratio (mod)|B6 Ratio (mod)|B7 Ratio (mod)|B8 Ratio (mod)|Drive (mod)|B9 Freq (mod)|B9 Gain (mod)|B9 Q (mod)|B9 Dyn Range (mod)|B9 Dyn Thr (mod)|B9 Ratio (mod)|B10 Freq (mod)|B10 Gain (mod)	OUT|Out
+universal_filter__band_split	IN|In|Cross 1 (mod)|Cross 2 (mod)|Cross 3 (mod)|Cross 4 (mod)|Drive (mod)	OUT|Band 1|Band 2|Band 3|Band 4|Band 5
+universal_distortion_all__distortion_model_8	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_9	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_10	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_11	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_12	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_13	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_14	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_15	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_16	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_17	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_18	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_19	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_20	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_21	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_22	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_23	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_24	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_25	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_26	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_27	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_28	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_29	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__distortion_model_30	IN|In|Drive|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__wavefolder	IN|In|Folds|Symmetry (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__bitcrush	IN|In|Bits|Rate|Mix (mod)	OUT|Out
+universal_distortion_all__rectifier	IN|In	OUT|Out
+universal_distortion_all__chebyshev	IN|In|H2 (mod)|H3 (mod)|H4 (mod)|H5 (mod)|H6 (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__circuit_dist	IN|In|Drive|Tone (mod)|Bias (mod)|Output (mod)|Mix (mod)	OUT|Out
+universal_distortion_all__volume_shaper	IN|In|Rate|Depth|Phase (mod)|Output (mod)|Smooth (mod)	OUT|Out|Envelope
+universal_distortion_all__waveshaper	IN|In|Drive|Bias|Output (mod)|Mix (mod)|Curve 1 X|Curve 1 Y|Curve 1 Tension|Curve 2 X|Curve 2 Y|Curve 2 Tension|Curve 3 X|Curve 3 Y|Curve 3 Tension|Curve 4 X|Curve 4 Y|Curve 4 Tension	OUT|Out
+universal_distortion_all__shape_filter	IN|In|Pitch*|Drive (mod)|Shape (mod)|Character (mod)|Bias (mod)|Cutoff (mod)|Resonance (mod)|Key Track (mod)|Mix (mod)|Output (mod)	OUT|Out
+universal_osc__brass_model	IN|Pitch*|Gate*|Velocity*|Pressure|Brightness|Body|Level|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)|Cents (mod)	OUT|Out
+universal_osc__acoustic_model	IN|Pitch*|Gate*|Velocity*|Strike|Brightness|Body|Level|Decay|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)|Cents (mod)	OUT|Out
+universal_osc__true_black_box	IN|Pitch*|Neural A|Neural B|Memory|Freedom|Volume|Evolution (mod)|Complexity (mod)|Continuity (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)|Cents (mod)	OUT|Out|Neural CV|Safety Gain
+universal_osc__beyond_physics	IN|Pitch*|Force|Strike*|Mass|Size|Shape|Density|Elasticity|Tension|Friction|Damping|Pressure|Temperature|Viscosity|Gravity|Porosity|Anisotropy|Nonlinearity|Coupling|Deformation|Position|Spread|Excitation|Level|Fine (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__sine	IN|Pitch*|PM|Sync*|FM*|Fine (mod)|Level (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__pulse	IN|Pitch*|PM|Sync*|Width|FM*|Fine (mod)|Level (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__triangle	IN|Pitch*|PM|Sync*|FM*|Fine (mod)|Level (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__wavefolder_osc	IN|Pitch*|PM|Sync*|Fold|Symmetry|Bias|Mix|FM*|Fine (mod)|Level (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__supersaw	IN|Pitch*|PM|Sync*|Detune|Mix|FM*|Fine (mod)|Level (mod)|Stereo (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__noise	IN|Level	OUT|Out
+universal_osc__phase_dist	IN|Pitch*|PM|Sync*|DCW|FM*|M1 Depth|M2 Depth|Fine (mod)|Level (mod)|FM Amt (mod)|M1 Ratio (mod)|M1 Feedback (mod)|M1 Window (mod)|M1 Mix (mod)|M2 Ratio (mod)|M2 Feedback (mod)|M2 Window (mod)|M2 Mix (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__fm_op	IN|Pitch*|PM|Sync*|Ratio|Feedback|FM*|Fine (mod)|Level (mod)|PM Index (mod)|Fixed (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__karplus	IN|Pitch*|Exciter|Gate*|Damping|FM*|Fine (mod)|Level (mod)|Burst (mod)|Decay (mod)|Brightness (mod)|FM Amt (mod)|Pick Position (mod)|Strike (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__modal	IN|Pitch*|Exciter|Gate*|Decay|Position|Brightness|Damping|Fine (mod)|Level (mod)|Inharmonic (mod)|Hardness (mod)|Exciter Lvl (mod)|Stereo (mod)|Variation (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__fm3	IN|Pitch*|Sync*|Op2 Level|Op3 Level|Feedback|FM*|Fine (mod)|Level (mod)|Op1 Ratio (mod)|Op1 Level (mod)|Op1 Feedback (mod)|Op2 Ratio (mod)|Op2 Feedback (mod)|Op3 Ratio (mod)|Op3 Feedback (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__sampler	IN|Pitch*|Gate*|Start|Pitch Mod|FM*|Speed|Scan|Formant|Fine (mod)|Level (mod)|End (mod)|Loop Start (mod)|Loop End (mod)|Crossfade (mod)|Velocity (mod)*|Attack (mod)|Release (mod)|FM Amt (mod)|Sample BPM (mod)|Transients (mod)|Grain Size (mod)|Density (mod)|Spray (mod)|Spread (mod)|Bell Freq (mod)|Bell Gain (mod)|Bell Q (mod)|Formant Amt (mod)|Grain Pitch Rand (mod)|Hold Resynth (mod)|Hold Motion (mod)|Hold Point (mod)|Hold Tilt (mod)|Hold Odd/Even (mod)|Hold Stretch (mod)	OUT|Out
+universal_osc__crossmod	IN|Pitch*|Amount|Ratio B|Sync*|FM*|Fine (mod)|Level (mod)|Detune B (mod)|Mix A/B (mod)|FM Amt (mod)|A to B (mod)|B to A (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out|A|B
+universal_osc__complex_osc	IN|Pitch*|Gate*|Timbre|Index|FM*|Fine (mod)|Level (mod)|Shape (mod)|Symmetry (mod)|Order (mod)|Mod Ratio (mod)|Mod Freq (mod)|AM (mod)|Timbre Mod (mod)|LPG Decay (mod)|LPG Res (mod)|Drift (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out|Mod Osc|LPG Env
+universal_osc__vector_synth	IN|Pitch*|X|Y|Fine (mod)|Level (mod)|A Position (mod)|B Position (mod)|C Position (mod)|D Position (mod)|Env Time (mod)|Env Amount (mod)|P0 X (mod)|P0 Y (mod)|P1 X (mod)|P1 Y (mod)|P2 X (mod)|P2 Y (mod)|P3 X (mod)|P3 Y (mod)|P4 X (mod)|P4 Y (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out|X|Y
+universal_osc__macro_osc	IN|Pitch*|Gate*|Harmonics|Timbre|Morph|Fine (mod)|Level (mod)|LPG Decay (mod)|LPG Color (mod)|Aux to Out (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out|Aux
+universal_osc__ml_osc	IN|Pitch*|Gate*|Position|Speed|Morph|Latent X|Latent Y|Formant Shift|Freeze*|Neural|Drift|Stretch|Brightness|LUT Amount|Fine (mod)|Level (mod)|Loop Start (mod)|Loop End (mod)|Loop Fade (mod)|Tonal (mod)|Noisiness (mod)|Transients (mod)|Pitch Track (mod)|Harmonic Lock (mod)|Formant (mod)|Blur (mod)|Detune (mod)|Stereo (mod)|Attack (mod)|Release (mod)|LUT Freq Offset (mod)|LUT Level Offset (mod)|Field Amount (mod)|Field Attack (mod)|Attack Tilt (mod)|Field Decay (mod)|Decay Tilt (mod)|Field Sustain (mod)|Field Rate (mod)|Rate Spread (mod)|Phase Spread (mod)|Field Amp LFO (mod)|Field Pitch LFO (mod)|Field Odd/Even (mod)|Field Focus (mod)|Field Width (mod)|Beat Lock (mod)|Detune Tilt (mod)|Detune Random (mod)|Tone/Noise (mod)|Real/Synthetic (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__phase_shaper	IN|Pitch*|PM|FM*|Fine (mod)|Level (mod)|D (mod)|V (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__feedback_fm	IN|Pitch*|PM|FM*|Fine (mod)|Level (mod)|Feedback (mod)|Ratio (mod)|Index (mod)|Op2 Feedback (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__loop_osc	IN|Pitch*|PM|Gate*|Exciter|FM*|Fine (mod)|Level (mod)|Decay (mod)|Damping (mod)|Stiffness (mod)|Drive (mod)|Excite (mod)|Position (mod)|Noise (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__chaos_osc	IN|Pitch*|PM|FM*|Fine (mod)|Level (mod)|Chaos (mod)|Character (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__wave_terrain	IN|Pitch*|PM|FM*|Fine (mod)|Level (mod)|Radius (mod)|Centre X (mod)|Centre Y (mod)|Ellipse (mod)|Rotation (mod)|Warp (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__scanned	IN|Pitch*|PM|Gate*|Force|FM*|Fine (mod)|Level (mod)|Stiffness (mod)|Damping (mod)|Centering (mod)|Speed (mod)|Excite (mod)|Width (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__pulsar	IN|Pitch*|PM|FM*|Fine (mod)|Level (mod)|Formant (mod)|Ratio (mod)|Cycles (mod)|Formant 2 (mod)|F2 Mix (mod)|Mask (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__adaa_warp_osc	IN|Pitch*|PM|Sync*|FM*|Fine (mod)|Level (mod)|Amount (mod)|FM Amt (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_osc__matrix10	IN|Pitch*|Gate*|Morph|Depth|FM*|Fine (mod)|Level (mod)|Feedback Tame (mod)|Spread (mod)|Drift (mod)|Key Scale (mod)|Seed Life (mod)|Mutation (mod)|Op1 Ratio (mod)|Op1 Fine (mod)|Op1 Level (mod)|Op1 Out (mod)|Op1 Pan (mod)|Op1 Fixed Hz (mod)|Op1 Attack (mod)|Op1 Decay (mod)|Op1 Sustain (mod)|Op1 Release (mod)|Op1 Vel (mod)|Op2 Ratio (mod)|Op2 Fine (mod)|Op2 Level (mod)|Op2 Out (mod)|Op2 Pan (mod)|Op2 Fixed Hz (mod)|Op2 Attack (mod)|Op2 Decay (mod)|Op2 Sustain (mod)|Op2 Release (mod)|Op2 Vel (mod)|Op3 Ratio (mod)|Op3 Fine (mod)|Op3 Level (mod)|Op3 Out (mod)|Op3 Pan (mod)|Op3 Fixed Hz (mod)|Op3 Attack (mod)|Op3 Decay (mod)|Op3 Sustain (mod)|Op3 Release (mod)|Op3 Vel (mod)|Op4 Ratio (mod)|Op4 Fine (mod)|Op4 Level (mod)|Op4 Out (mod)|Op4 Pan (mod)|Op4 Fixed Hz (mod)|Op4 Attack (mod)|Op4 Decay (mod)|Op4 Sustain (mod)|Op4 Release (mod)|Op4 Vel (mod)|Op5 Ratio (mod)|Op5 Fine (mod)|Op5 Level (mod)|Op5 Out (mod)|Op5 Pan (mod)|Op5 Fixed Hz (mod)|Op5 Attack (mod)	OUT|Out
+universal_spectra__additive	IN|Pitch*|PM|Sync*|Morph|Tilt|Cutoff|Resonance|Comb|Formant|Partials|Warp 1 Amt|Warp 2 Amt|FM*|Spectral Detune|Fine (mod)|Level (mod)|Odd/Even (mod)|Slope (mod)|Comb Dens (mod)|Comb Phase (mod)|Formant Amt (mod)|Phase Spread (mod)|Mask Amt (mod)|FM Amt (mod)|Frame Time (mod)|Randomness (mod)|Beat Lock (mod)|Detune Tilt (mod)|Drift (mod)|Stretch (mod)|Width (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_spectra__morph_engine	IN|Pitch*|Timbre X|Timbre Y|Freq X|Freq Y|Position|Fine (mod)|Level (mod)|Noise X (mod)|Noise Y (mod)|Sharpness (mod)|Speed (mod)|Noise Level (mod)|Spectral Detune (mod)|Randomness (mod)|Beat Lock (mod)|Detune Tilt (mod)|Drift (mod)|Stretch (mod)|Width (mod)|Field Amount (mod)|Field Attack (mod)|Attack Tilt (mod)|Field Decay (mod)|Decay Tilt (mod)|Field Sustain (mod)|Field Rate (mod)|Rate Spread (mod)|Phase Spread (mod)|Field Amp LFO (mod)|Field Pitch LFO (mod)|Field Odd/Even (mod)|Field Focus (mod)|Field Width (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_spectra__wavetable	IN|Pitch*|PM|Sync*|Position|Warp|Detune|FM*|Fine (mod)|Level (mod)|Stereo (mod)|Unison Blend (mod)|FM Amt (mod)|Ratio (mod)|Start Phase (mod)|Fade (mod)|Scan Time (mod)|Uni Detune (mod)|Uni Spread (mod)|Uni Blend (mod)|Uni Phase (mod)|Uni Drift (mod)	OUT|Out
+universal_spectra__melodya	IN|Pitch*|Gate*|Start|Pitch Mod|FM*|Speed|Scan|Formant|Fine (mod)|Level (mod)|End (mod)|Loop Start (mod)|Loop End (mod)|Crossfade (mod)|Velocity (mod)*|Attack (mod)|Release (mod)|FM Amt (mod)|Sample BPM (mod)|Transients (mod)|Grain Size (mod)|Density (mod)|Spray (mod)|Spread (mod)|Bell Freq (mod)|Bell Gain (mod)|Bell Q (mod)|Formant Amt (mod)|Grain Pitch Rand (mod)|Hold Resynth (mod)|Hold Motion (mod)|Hold Point (mod)|Hold Tilt (mod)|Hold Odd/Even (mod)|Hold Stretch (mod)	OUT|Out
+universal_spectra__resynth_x	IN|Pitch*|Gate*|Position|Speed|Morph|Latent X|Latent Y|Formant Shift|Freeze*|Neural|Drift|Stretch|Brightness|LUT Amount|Fine (mod)|Level (mod)|Loop Start (mod)|Loop End (mod)|Loop Fade (mod)|Tonal (mod)|Noisiness (mod)|Transients (mod)|Pitch Track (mod)|Harmonic Lock (mod)|Formant (mod)|Blur (mod)|Detune (mod)|Stereo (mod)|Attack (mod)|Release (mod)|LUT Freq Offset (mod)|LUT Level Offset (mod)|Field Amount (mod)|Field Attack (mod)|Attack Tilt (mod)|Field Decay (mod)|Decay Tilt (mod)|Field Sustain (mod)|Field Rate (mod)|Rate Spread (mod)|Phase Spread (mod)|Field Amp LFO (mod)|Field Pitch LFO (mod)|Field Odd/Even (mod)|Field Focus (mod)|Field Width (mod)|Beat Lock (mod)|Detune Tilt (mod)|Detune Random (mod)|Tone/Noise (mod)|Real/Synthetic (mod)	OUT|Out

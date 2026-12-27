@@ -228,16 +228,16 @@ inline std::shared_ptr<const Model> analyseWindow (const float* l, const float* 
         {
             std::vector<int> order (pk.size()); for (size_t i = 0; i < pk.size(); ++i) order[i] = (int) i;
             std::sort (order.begin(), order.end(), [&] (int x, int y) { return pk[(size_t) x].mid > pk[(size_t) y].mid; });
-            std::vector<char> taken (prevPk.size(), 0);
+            std::vector<char> taken (prevPk.size(), char{0});
             for (int i : order)
             {
                 const float hz = pk[(size_t) i].hz, tol = std::max (0.03f * hz, (float) (1.5 * binHz));
                 const auto it = std::lower_bound (prevPk.begin(), prevPk.end(), hz - tol, [] (const Pk& p, float v) { return p.hz < v; });
-                int best = -1; float bd = tol;
+                int best = -1; float bestDistance = tol;
                 for (auto j = it; j != prevPk.end() && j->hz <= hz + tol; ++j)
                 {
                     const size_t q = (size_t) (j - prevPk.begin());
-                    if (! taken[q] && std::abs (j->hz - hz) < bd) { bd = std::abs (j->hz - hz); best = (int) q; }
+                    if (! taken[q] && std::abs (j->hz - hz) < bestDistance) { bestDistance = std::abs (j->hz - hz); best = (int) q; }
                 }
                 if (best >= 0) { taken[(size_t) best] = 1; curTrack[(size_t) i] = prevTrack[(size_t) best]; }
             }
@@ -328,13 +328,13 @@ inline std::shared_ptr<const Model> analyseWindow (const float* l, const float* 
                 {
                     const int c = (int) std::lround (pk[i].hz / binHzS);
                     if (c < 3 || c > Ns / 2 - 4) continue;
-                    double r = 0; for (int k = c - 2; k <= c + 2; ++k) r += std::max (0.0f, res[(size_t) k]);
+                    double residualEnergy = 0; for (int k = c - 2; k <= c + 2; ++k) residualEnergy += std::max (0.0f, res[(size_t) k]);
                     float& A = ch == 0 ? pk[i].al : pk[i].ar;
                     const double ep = (double) A * A * 1.5;
-                    const double share = r / (r + ep + 1e-20);
+                    const double share = residualEnergy / (residualEnergy + ep + 1e-20);
                     if (share < 0.5) continue;
                     for (int k = c - 2; k <= c + 2; ++k) res[(size_t) k] = 0.0f;
-                    A = (float) std::sqrt ((double) A * A + r / 1.5);
+                    A = (float) std::sqrt ((double) A * A + residualEnergy / 1.5);
                     if (curTrack[i] >= 0)
                     {
                         auto& tr = m.tracks[(size_t) curTrack[i]];
@@ -420,7 +420,7 @@ inline std::shared_ptr<const Model> analyseWindow (const float* l, const float* 
         std::vector<int> order (m.tracks.size()); for (size_t i = 0; i < order.size(); ++i) order[i] = (int) i;
         std::sort (order.begin(), order.end(), [&] (int x, int y) { return m.tracks[(size_t) x].start < m.tracks[(size_t) y].start; });
         std::vector<int> freeAt;   // slot -> first frame it is free again (track end + 2: the fade-out frame)
-        std::vector<char> dropped (m.tracks.size(), 0);
+        std::vector<char> dropped (m.tracks.size(), char{0});
         for (int ti : order)
         {
             auto& tr = m.tracks[(size_t) ti];
@@ -553,12 +553,12 @@ inline std::shared_ptr<const Model> analyseWindow (const float* l, const float* 
         for (int i0 = 0; i0 + W <= len; i0 += W) { double e = 0; for (int k = 0; k < W; ++k) e += l[i0 + k] * l[i0 + k] + r[i0 + k] * r[i0 + k]; env.push_back ((float) std::sqrt (e / (2 * W))); }
         if (env.size() > 4)
         {
-            size_t pk = 0; for (size_t k = 0; k < env.size() / 2 + 1 && k < env.size(); ++k) if (env[k] > env[pk]) pk = k;
-            size_t k = std::min (pk + (size_t) std::ceil (0.06 * sr / W), env.size() - 1); const size_t maxK = (size_t) (0.6 * env.size());
-            while (k < maxK && env[k] > 0.5f * env[pk]) ++k;
+            size_t peakIndex = 0; for (size_t k = 0; k < env.size() / 2 + 1 && k < env.size(); ++k) if (env[k] > env[peakIndex]) peakIndex = k;
+            size_t k = std::min (peakIndex + (size_t) std::ceil (0.06 * sr / W), env.size() - 1); const size_t maxK = (size_t) (0.6 * env.size());
+            while (k < maxK && env[k] > 0.5f * env[peakIndex]) ++k;
             m.sustain = (int) (k * W);
             double tail = 0; size_t tn = 0; for (size_t q = (size_t) (0.85 * env.size()); q < env.size(); ++q) { tail += env[q]; ++tn; }
-            m.decays = tn > 0 && tail / tn < 0.25 * env[pk];
+            m.decays = tn > 0 && tail / tn < 0.25 * env[peakIndex];
         }
     }
     (void) gmax;
@@ -823,7 +823,7 @@ struct Player : AttackReplay
         const double posN = pos / std::max (1, m.length);
         double eAll = 0.0, eKept = 0.0;   // v29.33 partial energy of the frame / what survives Nyquist and the partial budget
         static thread_local char touched[kMaxSlots];
-        std::fill (touched, touched + m.slots, 0);
+        std::fill (touched, touched + m.slots, char{0});
         // v29.34 phase hand-over: just before a replayed attack fades out, every partial takes the phase the original has at
         // the replay position, so the rebuild continues the attack's waveform instead of fading against a random phase
         const bool syncNow = ! lock && trPos >= 0.0 && ! trSynced && st.transients > 0.5f && trAge + n >= (int) (0.026 * outSr);

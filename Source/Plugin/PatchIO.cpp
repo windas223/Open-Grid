@@ -302,7 +302,7 @@ bool patchFromXml (const juce::XmlElement& xmlIn, sg::Patch& p, juce::StringArra
         p.settings.voices = s->getIntAttribute ("voices", 8);
         p.settings.audioVoices = s->getBoolAttribute ("audioVoices", false);
         p.settings.mode = (sg::VoiceMode) s->getIntAttribute ("mode", 0);
-        p.settings.glideMs = (float) s->getDoubleAttribute ("glide", 0);
+        p.settings.glideMs = sg::boundedGlideMs ((float) s->getDoubleAttribute ("glide", 0));
         p.settings.glideMode = juce::jlimit (0, 1, s->getIntAttribute ("glideMode", 0));
         p.settings.glideType = juce::jlimit (0, 1, s->getIntAttribute ("glideType", 0));
         p.settings.bendRange = (float) s->getDoubleAttribute ("bend", 2);

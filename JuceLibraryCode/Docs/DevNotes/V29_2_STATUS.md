@@ -1,0 +1,1 @@
+Partial candidate: automatically starts existing safe format scanner when editor is open and helper is available. No unsafe automatic fallback. Hosted processing fault latch belongs to each published holder, so replacing an instance does not inherit the previous fault. CLAP backend and CLAP discovery are NOT implemented. JUCE build and runtime tests not run.

@@ -109,7 +109,7 @@ inline Track trackPitch (const std::vector<float>& x, float sr, int hop = 512)
     const int W = t.window;
     if ((int) x.size() < W + hop) return t;
     const int nf = ((int) x.size() - W) / hop + 1;
-    t.f0.assign ((size_t) nf, 0.0f); t.clarity.assign ((size_t) nf, 0.0f); t.rms.assign ((size_t) nf, 0.0f); t.voiced.assign ((size_t) nf, 0);
+    t.f0.assign ((size_t) nf, 0.0f); t.clarity.assign ((size_t) nf, 0.0f); t.rms.assign ((size_t) nf, 0.0f); t.voiced.assign ((size_t) nf, uint8_t{0});
     float maxRms = 0.0f;
     for (int i = 0; i < nf; ++i)
     {

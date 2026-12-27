@@ -122,6 +122,10 @@ public:
                 if (input.size() != neuralHeader + samples * neuralInput
                     || output.size() != samples * (kernel == Kernel::neuralGradient ? neuralOutput : 1)) return false;
                 break;
+            case Kernel::panelFFT:
+                if (input.empty() || ! std::has_single_bit (input.front()) || input.front() > panelBins / 2
+                    || input.size() != 1 + panelBins * 2 + input.front() * 2 || output.size() != panelBins * 2) return false;
+                break;
             case Kernel::fftStage:
                 if (input.empty() || ! std::has_single_bit (input.front()) || input.front() > samples / 2
                     || input.size() != 1 + samples * 2 + input.front() * 2 || output.size() != samples * 2) return false;
@@ -170,7 +174,7 @@ private:
         }
         vkCmdBindPipeline (command, VK_PIPELINE_BIND_POINT_COMPUTE, activePipeline);
         vkCmdBindDescriptorSets (command, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &descriptors, 0, nullptr);
-        vkCmdDispatch (command, kernel == Kernel::recurrentGraph ? 1 : samples / groupSize, count, 1);
+        vkCmdDispatch (command, kernel == Kernel::recurrentGraph ? 1 : (kernel == Kernel::panelFFT ? panelBins : samples) / groupSize, count, 1);
         if (timestamps) vkCmdWriteTimestamp (command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, timestamps, 1);
         VkMemoryBarrier hostRead { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
         hostRead.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;

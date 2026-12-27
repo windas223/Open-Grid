@@ -19,6 +19,7 @@
 // =============================================================================
 #pragma once
 #include "Theme.h"
+#include "ProductLayout.h"
 #include <thread>
 #include <atomic>
 #include "ModernFaces.h"
@@ -27,6 +28,7 @@
 #include "../Plugin/PluginProcessor.h"
 #include <array>
 
+namespace sg::vulkan { class PanelWorker; }
 namespace sgui
 {
 // NOTE: append only - the numeric values are stored in patches
@@ -80,6 +82,7 @@ struct PanelWidget
     int frames = 0;              // Image / image-strip knob: frames in the strip (0 = auto)
     int glideMs = 250;           // Snapshot: recall glide time
     juce::String imageData;      // PNG / JPG, base64
+    int moduleCardNode = -1;     // Grid instance represented by this card or standalone view
 };
 
 struct PanelModel
@@ -93,6 +96,8 @@ struct PanelModel
     int theme = 0;                                                  // shared appearance preset: custom / dark / light / high contrast / warm
     std::map<int, std::map<int, std::array<float, 2>>> snapshots;  // slot -> widget id -> control values (link 1, link 2 / Y)
     bool onPage (const PanelWidget& panelWidget) const noexcept;
+    bool layoutLocked (const PanelWidget&) const noexcept;
+    std::set<int> placedModules() const;
     std::vector<PanelWidget> widgets;
     std::optional<std::set<int>> observedModules;
     int nextId = 1;
@@ -176,6 +181,7 @@ public:
     void drawWidget (juce::Graphics&, const PanelWidget&, bool selected) const;
 private:
     int widgetAt (juce::Point<int>) const;
+    void beginPlayGesture (const juce::MouseEvent&);
     void syncAccessibilityWidgets();
     int handleAt (juce::Point<int>) const;     // resize handle of the single selection (0..7) or -1
     juce::Rectangle<float> deleteBadge() const;   // the red X on the selection (click = delete)
@@ -233,19 +239,29 @@ class PanelDesigner : public juce::Component, public juce::TooltipClient, privat
 public:
     explicit PanelDesigner (SpectraGridProcessor& p);
     ~PanelDesigner() override;
+    // Use the unscaled design, never the translated playback model.
+    juce::String productPanelXml() const
+    {
+        return (playDesignModel ? *playDesignModel : model).toXml()->toString();
+    }
     void loadFromPatch();              // call when the patch changed
     bool isRecallingSnapshot() const { return ! snapAnim.moves.empty(); }
     void setEditMode (bool e);
     bool hideModeButton = false;          // hosts with their own edit toggle (Build > Product UI) hide EDIT / PLAY
+    bool productOnly = false;
+    int productPageHeight() const { return productOnly && ! editMode && model.pages.size() > 1 ? productlayout::pageHeight : 0; }
     bool isEditMode() const noexcept { return editMode; }
     void autoBuild();
     void runUiLab (bool scratch, bool continuous = false);
+    void openUiLabLibrary();
     void applyUiLabResult(PanelModel, int, unsigned, int, int, int, int, int, int);
     std::thread uiLabWorker;
     std::atomic<bool> uiLabStop { false };
     bool uiLabBusy = false;
     void startLayout();
     bool isEmpty() const noexcept { return model.widgets.empty(); }
+    std::function<juce::Point<int> (const sg::PatchNode&, std::vector<int>&, std::vector<int>&)> gridFace;
+    std::function<void (juce::Graphics&, const sg::PatchNode&, juce::Rectangle<float>)> gridDisplay;
     std::function<void (int)> onOpenModuleEditor;
     std::function<void (int)> onOpenCode;      // v40: "</>" icon - code editor (Code modules) or fork / C++ source menu
 
@@ -375,6 +391,8 @@ private:
     static void fitKeyboard (juce::MidiKeyboardComponent&, juce::Rectangle<int>);
     void placeKeyboard (int index, const PanelWidget& w);
     void showLeftTab (int t);
+    void resolveCardOverlaps();
+    juce::Rectangle<int> placeCard (int cw, int ch, juce::Point<int> centre, const std::set<int>& skip = {});
     juce::Point<int> findFreeCentre (juce::Rectangle<int> footprint) const;
     void chooseBinding (int which);
     void chooseColour (int what);      // 0 colour, 1 text colour, 2 background
@@ -417,7 +435,9 @@ private:
     struct Minimap; std::unique_ptr<Minimap> minimap;
     bool stageDown = false;
     int minimapTick = 0;
+    bool moduleDisplayAnimated = false;
     uint64_t stageSig = 0, librarySig = 0; int libraryTick = 0;    // v26: repaint only on change
+    std::unique_ptr<sg::vulkan::PanelWorker> fftWorker;
 
     // left: library / parameters / layers
     juce::TextButton tabComp { "Components" }, tabParams { "Project Modules" }, tabLayers { "Layers" };

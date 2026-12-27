@@ -78,6 +78,7 @@ public:
     // UI thread
     void setSample (std::vector<float> l, std::vector<float> r, float sampleRate, const std::string& name);
     const SampleData* uiSample() const { return uiData.get(); }
+    std::shared_ptr<const SampleData> transcriptionSource() const { return uiData; }
     size_t safetyMemoryBytes (int, float) const noexcept override
     {
         const auto sampleBytes = uiData ? (uiData->ch[0].capacity() + uiData->ch[1].capacity()) * sizeof (float) : 0;

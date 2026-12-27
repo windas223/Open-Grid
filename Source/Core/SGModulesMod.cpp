@@ -617,6 +617,15 @@ struct StepSeqNode : VNode<StepSeqState>
         auto& s = st[c.voice];
         const int steps = std::clamp (pi (0), 1, 16);
         const bool external = pi (3) == 1;
+        const auto wires = connectedIns.load (std::memory_order_relaxed);
+        const bool armed = external ? (wires & 1u) != 0 : (wires & 4u) != 0;
+        if (!armed || (!external && !c.gi->playing))
+        {
+            s = {};
+            for (int j=0; j<6; ++j) std::fill_n(out[j], c.n, 0.f);
+            displayValue.store(-1.f, std::memory_order_relaxed);
+            return;
+        }
         const float gateLen = p (2);
         const float glide = p (4);
         const float slew = glide > 0.01f ? 1.0f - std::exp (-1000.0f / (glide * c.sr)) : 1.0f;
@@ -628,7 +637,7 @@ struct StepSeqNode : VNode<StepSeqState>
         {
             const bool clock = SG_IN (0, 0)[i] > 0.0f;
             const bool reset = SG_IN (1, 0)[i] > 0.0f;
-            const bool run = SG_IN (2, 0)[i] > 0.0f;
+            const bool run = !(wires & 4u) || SG_IN (2, 0)[i] > 0.0f;
             const double hostBeat = ppq + (c.gi->playing ? beatPerSample * i : 0.0);
             if (reset && ! s.reset)
             {
@@ -659,6 +668,12 @@ struct StepSeqNode : VNode<StepSeqState>
                 open = pos - whole < gateLen;
             }
             s.clock = clock;
+            if (!run || (external && !s.fired))
+            {
+                s.value = 0.f;
+                for (int j=0; j<3; ++j) SG_OUT(j, 0)[i] = 0.f;
+                continue;
+            }
             const int idx = s.index % steps;
             s.value += (p (5 + idx) - s.value) * slew;
             SG_OUT (0, 0)[i] = s.value;
@@ -753,13 +768,13 @@ void registerModModules (Registry& r)
       s.ins = { pin ("Speed", SigType::Mod, 0) };
       s.outs = { pout ("X", SigType::Mod), pout ("Y", SigType::Mod), pout ("Z", SigType::Mod) }; reg<ChaosNode> (r, s); }
 
-    { auto s = mk ("step_seq", "Step Sequencer", Category::LFO, "Draw 16 values and gates in the full editor. Clock follows the host transport or input pulses. Reset returns to step one and Run enables gates.");
+    { auto s = mk ("step_seq", "Step Sequencer", Category::LFO, "Draw 16 values and gates in the full editor. Connect Clock for external pulses. Host Transport requires a high Run input. Reset returns to step one.");
       s.params = { prmInt ("Steps", 1, 16, 8), choice ("Rate", kSyncNames, 4), prm ("Gate Len", 0.01f, 1, 0.5f),
-                   choice ("Clock", { "Host Transport", "External Clock" }), prm ("Glide", 0, 1000, 0, "ms", 0.4f) };
+                   choice ("Clock", { "Host Transport", "External Clock" }, 1), prm ("Glide", 0, 1000, 0, "ms", 0.4f) };
       for (int i = 0; i < 16; ++i) s.params.push_back (prm ("Step " + std::to_string (i + 1), -1, 1, (i % 4 == 0) ? 0.5f : 0.0f));
       for (int i = 0; i < 16; ++i) s.params.push_back (choice ("Gate " + std::to_string (i + 1), { "Off", "On" }, 1));
       s.ins = { pin ("Clock", SigType::Gate), pin ("Reset", SigType::Gate),
-                pin ("Run", SigType::Gate, -1, InMode::Replace, DefSrc::Constant, 1.0f) };
+                pin ("Run", SigType::Gate, -1, InMode::Replace, DefSrc::Constant, 0.0f) };
       s.outs = { pout ("Value", SigType::Mod), pout ("Gate", SigType::Gate), pout ("Step", SigType::Mod) };
       s.editor = "steps"; reg<StepSeqNode> (r, s); }
 }

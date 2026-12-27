@@ -53,7 +53,7 @@ constexpr int kBins = (kHighMidi - kLowMidi) * kBinsPerSemi;
 inline double midiToHz (double m) { return 440.0 * std::pow (2.0, (m - 69.0) / 12.0); }
 
 // magnitude spectrum of one frame (Hann), length N, centred at sample c
-inline void stftFrame (const std::vector<float>& x, long c, int N, std::vector<std::complex<float>>& buf, std::vector<float>& mag)
+inline void stftFrame (const std::vector<float>& x, long c, int N, std::vector<std::complex<float>>& buf, std::vector<float>& mag, const FFT& plan)
 {
     buf.assign ((size_t) N, {});
     const long s0 = c - N / 2;
@@ -61,9 +61,9 @@ inline void stftFrame (const std::vector<float>& x, long c, int N, std::vector<s
     {
         const long k = s0 + i;
         const float w = 0.5f - 0.5f * std::cos (2.0f * (float) kPi * (float) i / (float) N);
-        buf[(size_t) i] = { k >= 0 && k < (long) x.size() ? x[(size_t) k] * w : 0.0f, 0.0f };
+        buf[(size_t) i] = { k >= 0 && k < (long) x.size() ? safeSignal(x[(size_t) k], 16.f) * w : 0.0f, 0.0f };
     }
-    FFT::get (N).perform (buf.data(), false);
+    plan.perform (buf.data(), false);
     mag.resize ((size_t) N / 2 + 1);
     const float norm = 4.0f / (float) N;
     for (int i = 0; i <= N / 2; ++i) mag[(size_t) i] = std::abs (buf[(size_t) i]) * norm;
@@ -86,7 +86,36 @@ inline Result transcribe (const std::vector<float>& audio, double sampleRate, co
 {
     using namespace detail;
     Result R;
-    if (audio.size() < 1024 || sampleRate < 8000.0) return R;
+    if (audio.size() < 1024 || !std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000 || st.lowNote > st.highNote || st.highNote < 21 || st.lowNote > 108) return R;
+    // Bound spectral storage and pairwise cleanup on long recordings.
+    // Overlapping context protects attacks at block boundaries.
+    if(audio.size()>sampleRate*32) {
+        const size_t span=(size_t)(sampleRate*30), margin=(size_t)(sampleRate*.5);
+        std::array<int,128> last; last.fill(-1);
+        double tx=0,ty=0;
+        for(size_t begin=0;begin<audio.size();begin+=span){
+            const auto end=std::min(audio.size(),begin+span);
+            const auto lo=begin>margin?begin-margin:0, hi=std::min(audio.size(),end+margin);
+            auto part=transcribe(std::vector<float>(audio.begin()+lo,audio.begin()+hi),sampleRate,st);
+            R.hopSeconds=part.hopSeconds;
+            tx+=part.notes.size()*std::cos(part.tuningCents*.02*kPiD);
+            ty+=part.notes.size()*std::sin(part.tuningCents*.02*kPiD);
+            for(auto n:part.notes){
+                n.start+=lo/sampleRate; n.end+=lo/sampleRate;
+                if(n.end<=begin/sampleRate || n.start>=end/sampleRate)continue;
+                int& index=last[n.pitch];
+                if(index>=0 && n.start<R.notes[index].end-.015 && n.start<begin/sampleRate+.015){
+                    R.notes[index].end=std::max(R.notes[index].end,n.end);continue;
+                }
+                n.start=std::max(n.start,begin/sampleRate);
+                if(index>=0)R.notes[index].end=std::min(R.notes[index].end,n.start);
+                index=(int)R.notes.size();R.notes.push_back(n);
+            }
+        }
+        R.frames=(int)(audio.size()/sampleRate/R.hopSeconds)+1;
+        R.tuningCents=(float)(std::atan2(ty,tx)*50/kPiD);
+        return R;
+    }
     const double sr = sampleRate;
     const int hop = std::max (1, (int) std::lround (sr * 0.01));
     R.hopSeconds = hop / sr;
@@ -94,6 +123,9 @@ inline Result transcribe (const std::vector<float>& audio, double sampleRate, co
     R.frames = T;
     int NL = 1; while (NL < sr * 0.186) NL <<= 1;           // ~186 ms: 5 Hz resolution for the bass
     int NH = 1; while (NH < sr * 0.046) NH <<= 1;           // ~46 ms for the treble (sharp onsets)
+    // FFT::get is capped at 16384. Own the exact plans at every input rate.
+    const FFT longPlan(NL), shortPlan(NH);
+    double tuneX=0,tuneY=0,tuneWeight=0;
     const double binL = sr / NL, binH = sr / NH;
     std::vector<double> fc (kBins);
     for (int b = 0; b < kBins; ++b) fc[(size_t) b] = midiToHz (kLowMidi + (double) b / kBinsPerSemi);
@@ -105,47 +137,45 @@ inline Result transcribe (const std::vector<float>& audio, double sampleRate, co
         for (int t = 0; t < T; ++t)
         {
             const long c = (long) t * hop;
-            stftFrame (audio, c, NL, buf, mL);
-            stftFrame (audio, c, NH, buf, mH);
-            for (int b = 0; b < kBins; ++b)
+            stftFrame (audio,c,NL,buf,mL,longPlan);
+            stftFrame (audio,c,NH,buf,mH,shortPlan);
+            // Reassign local peaks to fractional semitone bins. A broad FFT
+            // lobe must not vote for several neighbouring fundamentals.
+            auto peaks = [&](const std::vector<float>& m,double step,bool fast)
             {
-                const double f = fc[(size_t) b];
-                if (f >= sr * 0.45) break;
-                const double w = std::clamp ((std::log2 (f) - std::log2 (250.0)) / (std::log2 (700.0) - std::log2 (250.0)), 0.0, 1.0);
-                const float vL = w < 1.0 ? logBin (mL, binL, f) : 0.0f, vH = w > 0.0 ? logBin (mH, binH, f) : 0.0f;
-                S[(size_t) t][(size_t) b] = (float) ((1.0 - w) * vL + w * vH);
-                SH[(size_t) t][(size_t) b] = w > 0.0 ? vH : logBin (mH, binH, f);
-            }
+                const float floor=*std::max_element(m.begin(),m.end())*.003f;
+                for(int k=1;k+1<(int)m.size()&&k*step<sr*.48;++k)
+                {
+                    if(m[k]<=floor||m[k]<=m[k-1]||m[k]<m[k+1])continue;
+                    const double a=std::log(m[k-1]+1.e-15),v=std::log(m[k]+1.e-15),z=std::log(m[k+1]+1.e-15);
+                    const double dx=std::clamp(.5*(a-z)/std::min(-1.e-12,a-2*v+z),-.5,.5);
+                    const double hz=(k+dx)*step;
+                    const double mix=std::clamp((hz-650.)/650.,0.,1.);
+                    const double gain=fast?mix:1-mix;
+                    if(gain<=0||hz<26)continue;
+                    const double midi=69+12*std::log2(hz/440.);
+                    const double pos=(midi-kLowMidi)*kBinsPerSemi;
+                    const float amp=(float)(gain*std::exp(v-.25*(a-z)*dx));
+                    if(st.estimateTuning&&hz>65&&hz<1800&&amp>floor*12){
+                        const double weight=amp*amp;
+                        tuneX+=weight*std::cos(2*kPiD*midi); tuneY+=weight*std::sin(2*kPiD*midi); tuneWeight+=weight;
+                    }
+                    const int centre=(int)std::lround(pos);
+                    for(int j=std::max(0,centre-1);j<=std::min(kBins-1,centre+1);++j)
+                        S[t][j]+=amp*(float)std::max(0.,1.-std::abs(pos-j)/1.45);
+                }
+            };
+            peaks(mL,binL,false); peaks(mH,binH,true);
+            for(int b=0;b<kBins&&fc[b]<sr*.48;++b)SH[t][b]=logBin(mH,binH,fc[b]);
         }
     }
     float globalMax = 1.0e-9f;
     for (auto& fr : S) for (float v : fr) globalMax = std::max (globalMax, v);
-    // 2. tuning: deviation of the strongest local peaks from the semitone grid (bins are 1/3 semitone)
+    // Circular mean of interpolated peaks, weighted by energy.
     double tuneBins = 0.0;
-    if (st.estimateTuning)
-    {
-        std::vector<double> dev;
-        for (int t = 0; t < T; t += 2)
-        {
-            const auto& fr = S[(size_t) t];
-            for (int b = 1; b + 1 < kBins; ++b)
-            {
-                if (fr[(size_t) b] < globalMax * 0.05f || fr[(size_t) b] < fr[(size_t) b - 1] || fr[(size_t) b] < fr[(size_t) b + 1]) continue;
-                const double a = fr[(size_t) b - 1], m = fr[(size_t) b], c = fr[(size_t) b + 1];
-                const double den = a - 2 * m + c;
-                const double off = std::abs (den) > 1e-12 ? 0.5 * (a - c) / den : 0.0;
-                double pos = (double) b + off;                                     // in bins from A0
-                double d = pos / kBinsPerSemi - std::round (pos / kBinsPerSemi);  // semitones from the grid
-                dev.push_back (d);
-                if (dev.size() > 20000) break;
-            }
-        }
-        if (dev.size() > 50)
-        {   // circular mean (the grid wraps every semitone)
-            double sx = 0, sy = 0; for (double d : dev) { sx += std::cos (2 * kPi * d); sy += std::sin (2 * kPi * d); }
-            const double mean = std::atan2 (sy, sx) / (2 * kPi);
-            if (std::abs (mean) < 0.5) { tuneBins = mean * kBinsPerSemi; R.tuningCents = (float) (mean * 100.0); }
-        }
+    if(tuneWeight>0 && std::hypot(tuneX,tuneY)>.25*tuneWeight){
+        const double offset=std::atan2(tuneY,tuneX)/(2*kPiD);
+        tuneBins=offset*kBinsPerSemi; R.tuningCents=(float)(100*offset);
     }
     auto binOf = [&] (double midi) { return (midi - kLowMidi) * kBinsPerSemi + tuneBins; };   // fractional bin
     auto readBin = [&] (const std::vector<float>& fr, double b) -> float      // max over +-1 bin of a fractional position
@@ -176,7 +206,7 @@ inline Result transcribe (const std::vector<float>& audio, double sampleRate, co
             {
                 const double b = binOf (pLo + p + 12.0 * std::log2 ((double) h)); if (b >= kBins - 1) break;
                 e += readBin (SH[(size_t) t], b) / (float) h;
-                l += fr[(size_t) std::lround (b)] / (float) h;           // centre bin only: a semitone away does not count
+                l += readBin(fr,b) / (float) h;           // centre bin only: a semitone away does not count
             }
             energy[(size_t) t][(size_t) p] = e;
             level[(size_t) t][(size_t) p] = l;
@@ -192,7 +222,7 @@ inline Result transcribe (const std::vector<float>& audio, double sampleRate, co
         }
         for (int b = 0; b < kBins; ++b) Y[(size_t) b] = fr[(size_t) b] / std::pow (env[(size_t) b] + globalMax * 1e-4f, 0.67f);
         float first = 0;
-        for (int iter = 0; iter < st.maxPolyphony; ++iter)
+        for (int iter = 0; iter < std::clamp(st.maxPolyphony,1,16); ++iter)
         {
             int best = -1; float bestS = 0;
             for (int p = 0; p < P; ++p)
@@ -212,7 +242,7 @@ inline Result transcribe (const std::vector<float>& audio, double sampleRate, co
                 const float c0 = readBin (Y, b0);
                 const int ci = (int) std::lround (b0);
                 const float side = std::max (ci - 3 >= 0 ? Y[(size_t) ci - 3] : 0.0f, ci + 3 < kBins ? Y[(size_t) ci + 3] : 0.0f);
-                if (c0 < 1.15f * side) s = 0.0f;
+                if (c0 <= 0 || c0 < .25f * side || act[t][p]>0) s = 0.0f;
                 s *= std::min (1.0f, c0 / (0.25f * (s + 1e-9f)));
                 sal[(size_t) p] = s;
                 if (s > bestS) { bestS = s; best = p; }
@@ -237,12 +267,12 @@ inline Result transcribe (const std::vector<float>& audio, double sampleRate, co
         }
     }
     // 5./6. note tracking
-    const int minFrames = std::max (2, (int) std::lround (st.minNoteMs * 0.001 / R.hopSeconds));
+    const int minFrames = std::max (2, (int) std::lround (clampf(st.minNoteMs,10,10000) * 0.001 / R.hopSeconds));
     const float splitThr = 1.6f - 1.2f * std::clamp (st.onsetSplit, 0.0f, 1.0f);           // log-energy rise that splits a note
     for (int p = 0; p < P; ++p)
     {
         // fill gaps of up to 2 frames
-        std::vector<char> on ((size_t) T, 0);
+        std::vector<char> on ((size_t) T, char{0});
         for (int t = 0; t < T; ++t) on[(size_t) t] = act[(size_t) t][(size_t) p] > 0.0f;
         for (int t = 1; t + 2 < T; ++t)
             if (! on[(size_t) t] && on[(size_t) t - 1] && (on[(size_t) t + 1] || on[(size_t) t + 2])) on[(size_t) t] = 1;
@@ -256,7 +286,7 @@ inline Result transcribe (const std::vector<float>& audio, double sampleRate, co
             for (int k = t + 2; k <= e; ++k)
             {
                 bool split = k == e;
-                if (! split && k - s0 >= minFrames + 2)
+                if (! split && st.onsetSplit>0 && k - s0 >= minFrames + 2)
                 {
                     const float a = std::log (energy[(size_t) k][(size_t) p] + 1e-9f), b = std::log (energy[(size_t) k - 2][(size_t) p] + 1e-9f);
                     split = a - b > splitThr;
@@ -273,7 +303,7 @@ inline Result transcribe (const std::vector<float>& audio, double sampleRate, co
                 if (a1 - a0 >= minFrames)
                 {
                     Note n; n.pitch = pLo + p;
-                    n.start = a0 * R.hopSeconds; n.end = a1 * R.hopSeconds;
+                    n.start = a0 * R.hopSeconds; n.end = std::min(audio.size()/sr,a1 * R.hopSeconds);
                     float peak = 0, conf = 0;
                     for (int q = a0; q < std::min (a1, a0 + 6); ++q) peak = std::max (peak, energy[(size_t) q][(size_t) p]);
                     for (int q = a0; q < a1; ++q) conf += act[(size_t) q][(size_t) p];
@@ -317,7 +347,7 @@ inline Result transcribe (const std::vector<float>& audio, double sampleRate, co
             return e;
         };
         std::vector<float> pk; for (auto& n : R.notes) pk.push_back (peakOf (n));
-        std::vector<char> drop (R.notes.size(), 0);
+        std::vector<char> drop (R.notes.size(), char{0});
         for (size_t i = 0; i < R.notes.size(); ++i)
             for (size_t j = 0; j < R.notes.size(); ++j)
             {
@@ -325,7 +355,7 @@ inline Result transcribe (const std::vector<float>& audio, double sampleRate, co
                 const auto& a = R.notes[i]; const auto& b = R.notes[j];
                 const int d = a.pitch - b.pitch;
                 // release leakage: starts right where a much stronger note stops, near one of its partials
-                if (a.start >= b.end - 0.15 && a.start <= b.end + 0.1 && a.end <= b.end + 0.15 && pk[i] < 0.9f * pk[j]) { drop[i] = 1; break; }
+                if ((std::abs(d)<=1 || d==12 || d==19 || d==24) && a.start >= b.end - 0.15 && a.start <= b.end + 0.1 && a.end <= b.end + 0.15 && pk[i] < 0.9f * pk[j]) { drop[i] = 1; break; }
                 if (std::abs (a.start - b.start) > 0.06 || std::min (a.end, b.end) - std::max (a.start, b.start) < 0.5 * (a.end - a.start)) continue;
                 bool semi = std::abs (d) == 1;
                 for (int hv : { 12, 19, 24, 28, 31, 34, 36 }) semi = semi || std::abs (d - hv) == 1;
@@ -382,7 +412,7 @@ inline std::vector<uint8_t> toMidiFile (const std::vector<Note>& notes, double b
     long last = 0;
     for (const auto& e : ev) { vlq ((uint32_t) (e.tick - last)); last = e.tick; trk.push_back (e.a); trk.push_back (e.b); trk.push_back (e.c); }
     vlq (0); trk.push_back (0xFF); trk.push_back (0x2F); trk.push_back (0);
-    std::vector<uint8_t> f = { 'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, (uint8_t) (ppq >> 8), (uint8_t) ppq, 'M', 'T', 'r', 'k' };
+    std::vector<uint8_t> f = { 'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, (uint8_t) (ppq >> 8), static_cast<uint8_t>(ppq & 0xff), 'M', 'T', 'r', 'k' };
     const uint32_t L = (uint32_t) trk.size();
     f.push_back ((uint8_t) (L >> 24)); f.push_back ((uint8_t) (L >> 16)); f.push_back ((uint8_t) (L >> 8)); f.push_back ((uint8_t) L);
     f.insert (f.end(), trk.begin(), trk.end());

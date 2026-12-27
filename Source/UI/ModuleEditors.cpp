@@ -1,3 +1,5 @@
+#include "PanelBoundsPolicy.h"
+#include "ModuleLayoutAudit.h"
 #include <unordered_map>
 // =============================================================================
 //  Spectra Grid - module editors
@@ -6,14 +8,18 @@
 #include <map>
 #include "../Core/SGSysMem.h"
 #include "ModuleEditors.h"
+#include "ProductLayout.h"
+#include "AudioToMidi.h"
 #include "BuildSystem.h"
 #include "../Core/SGModulesV44.h"
 #include "../Core/SGModMatrix.h"
 #include "../Core/SGParamText.h"
 #include "UserPresetTrash.h"
 #include "ModuleGraphs.h"
+#include "ModuleDisplay.h"
 #include "OscPreview.h"
 #include "../Core/SGNodesExt.h"
+#include "MelodyaEditor.h"
 #include "../Core/SGSpectralNodes.h"
 #include "../Core/SGGranular.h"
 #include "../Plugin/JuceDspModules.h"
@@ -135,7 +141,7 @@ static void learnFromMarker (const sg::SamplerNode& sm, float sourceNorm, bool a
     std::thread ([mono = std::move (mono), pos, sr, added]
     {
         std::lock_guard<std::mutex> g (learnLock);
-        sg::ml::learn::addCorrection (mono.data(), (int) mono.size(), pos, sr, added);
+        sg::ml::learn::addCorrection (mono.data(), (int) mono.size(), pos, static_cast<float>(sr), added);
         if (++sinceTrain >= 16) { sinceTrain = 0; (void) sg::ml::learn::retrain(); }
     }).detach();
 }
@@ -418,12 +424,28 @@ bool loadFileIntoNode (SpectraGridProcessor& proc, int nodeId, const juce::File&
         if (isRx) return loadIntoResynthX (proc, nodeId, f, juce::ModifierKeys::getCurrentModifiers().isShiftDown());
     }
     // up to 1 hour of audio when the RAM allows it (the sample + its warp / tempo analysis, ~2.4 MB per second), at least 60 s
-    bool isSampler = false;
+    bool isSampler = false, isMelodya = false;
     {
         const juce::ScopedLock sl (proc.patchLock);
-        if (auto* n = proc.patch.find (nodeId)) isSampler = dynamic_cast<sg::SamplerNode*> (n->node.get()) != nullptr;
+        if (auto* n = proc.patch.find (nodeId)) {
+            isSampler = dynamic_cast<sg::SamplerNode*> (n->node.get()) != nullptr;
+            isMelodya = n->node->spec.id == "melodya";
+        }
     }
-    auto a = loadAudioFile (f, isSampler ? sg::ramAllowedSeconds (2.4e6, 60.0, 3600.0) : 60.0);   // other modules: 60 s as before
+    if (isMelodya) {
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(f));
+        if (!reader) return false;
+        const double rate=reader->sampleRate;
+        const bool valid=sg::melodya::validLength(size_t(reader->lengthInSamples),rate);
+        if (!valid || reader->lengthInSamples > rate*sg::ramAllowedSeconds(std::max(2.4e6,rate*40.),0.,600.)) {
+            audioLoadInfo()=valid?"Insufficient memory for the entire clip.":"MELODYA supports up to 10 minutes at 8-384 kHz.";
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"MELODYA",audioLoadInfo());
+            return false;
+        }
+    }
+    auto a = loadAudioFile (f, isMelodya ? sg::melodya::maxSeconds : isSampler ? sg::ramAllowedSeconds (2.4e6, 60.0, 3600.0) : 60.0);   // other modules: 60 s as before
     if (! a.ok) return false;
     audioLoadInfo() = a.name + " loaded" + (a.l.size() > (size_t) (a.sampleRate * 61.0) ? " (" + juce::String ((double) a.l.size() / a.sampleRate / 60.0, 1) + " min)" : juce::String());
     proc.pushUndo ("load audio");
@@ -535,12 +557,12 @@ bool loadFileIntoNode (SpectraGridProcessor& proc, int nodeId, const juce::File&
 // Compact browser used from a module's full editor.
 ModuleQuickBrowser::ModuleQuickBrowser (SpectraGridProcessor& p) : proc (p)
 {
+    list.setMultipleSelectionEnabled (true);                   // v29.27: Ctrl+A / Shift / Ctrl-click, then Delete
     addAndMakeVisible (list);
     list.setRowHeight (28);
     list.onZoomWheel = [this] (float d) { zoomText (d); };
     list.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
     list.setOutlineThickness (0);
-    loadButton.setColour (juce::TextButton::buttonColourId, col::accent.withAlpha (0.3f));      // primary action
     addAndMakeVisible (nameBox);
     nameBox.setTextToShowWhenEmpty ("Preset name...", col::textDim);
     nameBox.setFont (uiFont (13.0f));
@@ -592,6 +614,7 @@ void ModuleQuickBrowser::openFor (int nodeId)
         moduleName = n->label.empty() ? juce::String (n->node->spec.name) : juce::String (n->label);
         cat = n->node->spec.cat;
     }
+    loadButton.setColour (juce::TextButton::buttonColourId, categoryColour (cat).withAlpha (0.3f));
     nameBox.setText ({}, juce::dontSendNotification);
     rebuild();
     setVisible (true);
@@ -603,6 +626,18 @@ bool ModuleQuickBrowser::keyPressed (const juce::KeyPress& key)
 {
     if (key.isKeyCode (juce::KeyPress::escapeKey)) { close(); return true; }
     if (key.isKeyCode (juce::KeyPress::returnKey) && ! nameBox.hasKeyboardFocus (true)) { applySelected(); return true; }
+    if (! nameBox.hasKeyboardFocus (true))
+    {
+        const int kc = key.getKeyCode();
+        if ((key.getModifiers().isCtrlDown() || key.getModifiers().isCommandDown()) && (kc == 'A' || kc == 'a'))
+        {   // v29.27: select every saved preset (Default stays out, it cannot be deleted)
+            juce::SparseSet<int> all;
+            if (entries.size() > 1) all.addRange ({ 1, (int) entries.size() });
+            list.setSelectedRows (all);
+            return true;
+        }
+        if (key.isKeyCode (juce::KeyPress::deleteKey) || key.isKeyCode (juce::KeyPress::backspaceKey)) { deleteSelected(); return true; }
+    }
     return false;
 }
 
@@ -786,11 +821,13 @@ void ModuleQuickBrowser::saveCurrent()
 
 void ModuleQuickBrowser::deleteSelected()
 {
-    const int row = list.getSelectedRow();
-    if (row < 0 || row >= (int) entries.size() || entries[(size_t) row].factory) return;
+    // v29.27: every selected saved preset (Ctrl+A / Shift / Ctrl-click); "Default (init)" is the module's reset, not a file
+    juce::Array<juce::File> files;
+    for (int row = 0; row < (int) entries.size(); ++row)
+        if (list.isRowSelected (row) && ! entries[(size_t) row].factory) files.add (entries[(size_t) row].file);
+    if (files.isEmpty()) return;
     juce::Component::SafePointer<ModuleQuickBrowser> safe (this);
-    trashUserPreset (*this, entries[(size_t) row].file,
-                     [safe] { if (safe != nullptr) safe->rebuild(); });
+    trashUserItems (*this, files, [safe] { if (safe != nullptr) safe->rebuild(); });
 }
 
 int ModuleQuickBrowser::getNumRows() { return (int) entries.size(); }
@@ -800,13 +837,7 @@ void ModuleQuickBrowser::paintListBoxItem (int row, juce::Graphics& g, int w, in
     if (row < 0 || row >= (int) entries.size()) return;
     const auto& e = entries[(size_t) row];
     const auto cc = categoryColour (cat);
-    auto rr = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (3.0f, 1.5f);
-    if (selected)
-    {
-        g.setColour (cc.withAlpha (0.16f)); g.fillRoundedRectangle (rr, 5.0f);
-        g.setColour (cc.withAlpha (0.45f)); g.drawRoundedRectangle (rr.reduced (0.5f), 5.0f, 1.0f);
-        g.setColour (cc); g.fillRoundedRectangle (rr.withWidth (3.0f).reduced (0.0f, 4.0f), 1.5f);
-    }
+    if (selected) drawBrowserSelection (g, w, h, cc);
     g.setColour (e.factory ? col::textDim : cc); g.fillEllipse (12.0f, (float) h * 0.5f - 3.5f, 7.0f, 7.0f);
     int right = w - 8;
     if (e.factory)
@@ -832,7 +863,10 @@ void ModuleQuickBrowser::selectedRowsChanged (int)
 {
     buildPreview();
     const int row = list.getSelectedRow();
-    deleteButton.setEnabled (row >= 0 && row < (int) entries.size() && ! entries[(size_t) row].factory);
+    bool anyUser = false;
+    for (int r = 0; r < (int) entries.size(); ++r) if (list.isRowSelected (r) && ! entries[(size_t) r].factory) anyUser = true;
+    deleteButton.setEnabled (anyUser);
+    juce::ignoreUnused (row);
     repaint();
 }
 // v38: double-click renames a saved preset (Default loads, as before); right-click = menu
@@ -863,7 +897,7 @@ void ModuleQuickBrowser::renameRow (int row)
 void ModuleQuickBrowser::showRowMenu (int row)
 {
     const bool user = row >= 0 && row < (int) entries.size() && ! entries[(size_t) row].factory;
-    if (row >= 0) list.selectRow (row);
+    if (row >= 0 && ! list.isRowSelected (row)) list.selectRow (row);   // keep a multi-selection for Delete selected
     const auto root = folder();
     juce::StringArray cats;
     for (auto& d : root.findChildFiles (juce::File::findDirectories, false)) cats.add (d.getFileName());
@@ -871,7 +905,7 @@ void ModuleQuickBrowser::showRowMenu (int row)
     juce::PopupMenu m, move;
     m.addItem (1, "Load", row >= 0);
     m.addItem (2, "Rename...", user);
-    m.addItem (3, "Delete...", user);
+    m.addItem (3, list.getNumSelectedRows() > 1 ? "Delete selected..." : "Delete...", user || list.getNumSelectedRows() > 1);
     move.addItem (100, "No category", user && entries[(size_t) row].category.isNotEmpty());
     for (int i = 0; i < cats.size(); ++i) move.addItem (200 + i, cats[i], user && cats[i] != entries[(size_t) row].category);
     move.addSeparator(); move.addItem (4, "New category...", user);
@@ -987,16 +1021,15 @@ void ModuleQuickBrowser::paint (juce::Graphics& g)
     }
 }
 
-RandomState& randomStateFor (int nodeId)
+RandomState& randomStateFor (SpectraGridProcessor& proc, int nodeId)
 {
-    static std::map<int, RandomState> states;
-    return states[nodeId];
+    return proc.moduleRandomStates[nodeId];
 }
 
 bool randomizeModuleParams (SpectraGridProcessor& proc, int nodeId, bool newSeed)
 {
     if (nodeId < 0) return false;
-    auto& st = randomStateFor (nodeId);
+    auto& st = randomStateFor (proc, nodeId);
     proc.pushUndo ("random module settings");
     sg::NodeSpec spec; std::vector<float> cur; sg::ExtraData extra; sg::rnd::Options o;
     bool generator = false;
@@ -1007,7 +1040,7 @@ bool randomizeModuleParams (SpectraGridProcessor& proc, int nodeId, bool newSeed
         spec = n->node->spec;
         if (st.locked.size() != spec.params.size())
         {
-            st.locked.assign (spec.params.size(), 0);
+            st.locked.assign (spec.params.size(), uint8_t{0});
             for (size_t i = 0; i < spec.params.size(); ++i) st.locked[i] = sg::rnd::keepByDefault (spec.params[i]) ? 1 : 0;
         }
         if (newSeed || st.seed == 0) st.seed = (uint32_t) juce::Random::getSystemRandom().nextInt() | 1u;
@@ -1049,7 +1082,7 @@ bool randomizeModuleParams (SpectraGridProcessor& proc, int nodeId, bool newSeed
             st.seed = o.seed;
             if (best > 1e-6 && best < 0.7 * ref)
                 for (int i = 0; i < (int) spec.params.size(); ++i)
-                    if (spec.params[(size_t) i].name == "Level" && ! spec.params[(size_t) i].isChoice())
+                    if (spec.params[(size_t) i].name == "Level" && ! spec.params[(size_t) i].isChoice() && ! o.locked[(size_t) i])
                     {
                         const auto& ps = spec.params[(size_t) i];
                         st.after[(size_t) i] = juce::jlimit (ps.minV, ps.maxV, (float) (st.after[(size_t) i] * std::min (4.0, ref / best)));
@@ -1061,9 +1094,9 @@ bool randomizeModuleParams (SpectraGridProcessor& proc, int nodeId, bool newSeed
         const juce::ScopedLock sl (proc.patchLock);
         auto* n = proc.patch.find (nodeId);
         if (n == nullptr || n->node->numParams() != (int) st.after.size()) return false;
-        for (int i = 0; i < (int) st.after.size(); ++i) if (st.after[(size_t) i] != cur[(size_t) i]) n->node->setParam (i, st.after[(size_t) i]);
+        for (int i = 0; i < (int) st.after.size(); ++i) if (! n->isLocked (i) && st.after[(size_t) i] != cur[(size_t) i]) n->node->setParam (i, st.after[(size_t) i]);
         // v29.25: on a sound source that can play a drawn cycle, Random also draws a brand-new oscillator shape
-        if (generator)
+        if (generator && nodeTakesCycle (n->node.get()) && o.amount > 0.0f && std::any_of (o.locked.begin(), o.locked.end(), [] (uint8_t v) { return v == 0; }) && [&] { for (size_t i = 0; i < spec.params.size(); ++i) if (o.locked[i] && (spec.params[i].name == "Source" || spec.params[i].name == "Wave Source" || spec.params[i].name == "Morph A/B")) return false; return true; }())
         {
             uint32_t x = st.seed * 2654435761u + 0x9e3779b9u;
             auto rnd = [&x] { x ^= x << 13; x ^= x >> 17; x ^= x << 5; return (float) (x >> 8) / 16777216.0f; };
@@ -1107,12 +1140,13 @@ bool randomizeModuleParams (SpectraGridProcessor& proc, int nodeId, bool newSeed
         }
     }
     ++proc.patchVersion;
+    proc.finishUndoEdit();
     return true;
 }
 
 bool morphRandom (SpectraGridProcessor& proc, int nodeId, float t)
 {
-    auto& st = randomStateFor (nodeId);
+    auto& st = randomStateFor (proc, nodeId);
     if (st.before.empty() || st.after.size() != st.before.size()) return false;
     proc.pushUndo ("random morph");
     {
@@ -1120,16 +1154,17 @@ bool morphRandom (SpectraGridProcessor& proc, int nodeId, float t)
         auto* n = proc.patch.find (nodeId);
         if (n == nullptr || n->node->numParams() != (int) st.before.size()) return false;
         const auto v = sg::rnd::morph (n->node->spec, st.before, st.after, t);
-        for (int i = 0; i < (int) v.size(); ++i) if (! n->isLocked (i)) n->node->setParam (i, v[(size_t) i]);
+        for (int i = 0; i < (int) v.size(); ++i) if (! n->isLocked (i) && (i >= (int) st.locked.size() || ! st.locked[(size_t) i])) n->node->setParam (i, v[(size_t) i]);
     }
     ++proc.patchVersion;
+    proc.finishUndoEdit();
     return true;
 }
 
 void showRandomMenu (SpectraGridProcessor& proc, int nodeId, juce::Component* target, std::function<void()> onChange)
 {
     if (nodeId < 0) return;
-    auto& st = randomStateFor (nodeId);
+    auto& st = randomStateFor (proc, nodeId);
     std::vector<std::string> names;
     {
         const juce::ScopedLock sl (proc.patchLock);
@@ -1138,7 +1173,7 @@ void showRandomMenu (SpectraGridProcessor& proc, int nodeId, juce::Component* ta
         for (auto& ps : n->node->spec.params) names.push_back (ps.name);
         if (st.locked.size() != names.size())
         {
-            st.locked.assign (names.size(), 0);
+            st.locked.assign (names.size(), uint8_t{0});
             for (size_t i = 0; i < names.size(); ++i) st.locked[i] = sg::rnd::keepByDefault (n->node->spec.params[i]) ? 1 : 0;
         }
     }
@@ -1156,9 +1191,10 @@ void showRandomMenu (SpectraGridProcessor& proc, int nodeId, juce::Component* ta
     lock.addItem (40, "Lock all"); lock.addItem (41, "Unlock all"); lock.addSeparator();
     for (size_t i = 0; i < names.size() && i < 200; ++i) lock.addItem (100 + (int) i, juce::String (names[i]), true, st.locked[i] != 0);
     m.addSubMenu ("Lock parameters", lock);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target), [&proc, nodeId, onChange] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target), [&proc, nodeId, onChange, safe = juce::Component::SafePointer<juce::Component> (target)] (int r)
     {
-        auto& s2 = randomStateFor (nodeId);
+        if (! safe || r == 0) return;
+        auto& s2 = randomStateFor (proc, nodeId);
         bool changed = false;
         if (r == 1) changed = randomizeModuleParams (proc, nodeId, true);
         else if (r == 2) changed = randomizeModuleParams (proc, nodeId, false);
@@ -1548,6 +1584,60 @@ ModuleEditorOverlay::ModuleEditorOverlay (SpectraGridProcessor& p) : proc (p)
         }
         placeAutoWarpMarkers (true);
     };
+    addChildComponent (transcribeTab);
+    transcribeTab.setColour (juce::TextButton::textColourOffId, col::accent);
+    transcribeTab.setTooltip ("Detect polyphonic notes in the full original sample and save a MIDI file");
+    midiDrag.onDrag = [this]
+    {
+        if (transcriptionBusy || !transcribedMidi.existsAsFile()) return;
+        {
+            const juce::ScopedLock lock (proc.patchLock);
+            auto* entry = proc.patch.find (nodeId);
+            auto* sm = entry ? dynamic_cast<sg::SamplerNode*> (entry->node.get()) : nullptr;
+            if (!sm || sm->transcriptionSource() != transcribedSource.lock()) return;
+        }
+        juce::DragAndDropContainer::performExternalDragDropOfFiles ({ transcribedMidi.getFullPathName() }, false, &transcribeTab);
+    };
+    transcribeTab.addMouseListener (&midiDrag, false);
+    transcribeTab.onClick = [this]
+    {
+        std::shared_ptr<const sg::SampleData> source;
+        double bpm = 120;
+        {
+            const juce::ScopedLock lock (proc.patchLock);
+            if (auto* entry = proc.patch.find (nodeId))
+                if (auto* sm = dynamic_cast<sg::SamplerNode*> (entry->node.get()))
+                { source = sm->transcriptionSource(); bpm = samplerSourceBpm (*sm); }
+        }
+        if (!source || source->length() == 0)
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Transcribe to MIDI", "Load a sample first.");
+            return;
+        }
+        if (transcriptionBusy) return;
+        if (transcribedMidi.existsAsFile() && source == transcribedSource.lock()
+            && !juce::ModifierKeys::currentModifiers.isShiftDown()) return;
+        transcribedMidi = juce::File();
+        transcribedSource = source;
+        transcriptionBusy = true;
+        const auto generation = ++transcriptionGeneration;
+        transcribeTab.setButtonText ("Transcribing...");
+        transcribeTab.setEnabled (false);
+        auto name = juce::File::createLegalFileName (juce::String (source->name));
+        if (name.isEmpty()) name = "Sampler";
+        openTranscription (juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (name), bpm, source,
+            [safe = juce::Component::SafePointer<ModuleEditorOverlay> (this), generation] (juce::File file)
+            {
+                if (auto* self = safe.getComponent(); self && self->transcriptionGeneration == generation)
+                {
+                    self->transcriptionBusy = false;
+                    self->transcribedMidi = file;
+                    self->transcribeTab.setEnabled (true);
+                    self->transcribeTab.setButtonText (file.existsAsFile() ? "Drag MIDI to DAW" : "Transcribe to MIDI");
+                    self->transcribeTab.setTooltip (file.existsAsFile() ? "Drag MIDI into your DAW. Shift-click to transcribe again." : "Detect polyphonic notes in the original sample.");
+                }
+            });
+    };
     addChildComponent (sampleRenderBtn);
     sampleRenderBtn.setTooltip ("Click to render the current (warped) region to WAV, then drag this button into the DAW or a folder");
     renderDrag.onDrag = [this]
@@ -1902,13 +1992,20 @@ ModuleEditorOverlay::ModuleEditorOverlay (SpectraGridProcessor& p) : proc (p)
     };
     presetBtn.onClick = [this]
     {
-        juce::PopupMenu m;
+        juce::PopupMenu m, del;
         const auto names = sg::Curve::presetNames();
-        for (int i = 0; i < (int) names.size(); ++i) m.addItem (i + 1, names[(size_t) i]);
+        const auto hidden = hiddenfactory::load ("FunctionPresets");  // v29.27: same list as the MSEG editor
+        for (int i = 0; i < (int) names.size(); ++i)
+            if (! hidden.contains (juce::String (names[(size_t) i]))) { m.addItem (i + 1, names[(size_t) i]); del.addItem (5000 + i, names[(size_t) i]); }
+        m.addSeparator();
+        m.addSubMenu ("Delete", del, del.getNumItems() > 0);
+        if (! hidden.isEmpty()) m.addItem (4999, "Restore factory presets (" + juce::String (hidden.size()) + " hidden)");
         juce::Component::SafePointer<ModuleEditorOverlay> safe (this);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetBtn), [safe] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetBtn), [safe, names] (int r)
         {
             if (! safe || r <= 0) return;
+            if (r == 4999) { hiddenfactory::restore ("FunctionPresets"); return; }
+            if (r >= 5000) { hiddenfactory::confirmHide (*safe.getComponent(), "FunctionPresets", juce::StringArray (juce::String (names[(size_t) (r - 5000)]))); return; }
             safe->proc.pushUndo ("curve preset");
             safe->curveEd.setCurve (sg::Curve::preset (r - 1, (uint32_t) juce::Random::getSystemRandom().nextInt()));
             safe->curveDirty = true; safe->pushCurve();
@@ -1961,7 +2058,7 @@ ModuleEditorOverlay::ModuleEditorOverlay (SpectraGridProcessor& p) : proc (p)
     startTimerHz (30);
 }
 
-ModuleEditorOverlay::~ModuleEditorOverlay() { sampleRenderBtn.removeMouseListener (&renderDrag); stopSamplerPreview(); stopTimer(); }
+ModuleEditorOverlay::~ModuleEditorOverlay() { transcribeTab.removeMouseListener (&midiDrag); sampleRenderBtn.removeMouseListener (&renderDrag); stopSamplerPreview(); stopTimer(); }
 
 bool ModuleEditorOverlay::open (int id)
 {
@@ -1982,15 +2079,20 @@ bool ModuleEditorOverlay::open (int id)
     const bool specialized = envelope || ed == "steps" || ed == "curve" || ed == "specfilter" || ed == "sampler" || ed == "resynth"
                           || ed == "sample" || ed == "juce_dsp" || ed == "compressor" || ed == "vocoder" || ed == "delay" || ed == "suppressor"
                           || ed == "limiter" || ed == "proeq" || ed == "transient";
-    if (! specialized && n->node->numParams() == 0) return false;
+    // Read-only scopes and meters still have meaningful fullscreen views.
+    const bool nativeMonitor = ed=="scope" || ed=="scope4" || ed=="spectrum_view" ||
+                               ed=="xy_view" || ed=="eq_spectrogram" || ed=="readout";
+    if (!specialized && n->node->numParams()==0 && !nativeMonitor &&
+        n->node->displayRing()==nullptr && dynamic_cast<const sg::PitchReadout*>(n->node.get())==nullptr)
+        return false;
     nodeId = id; kind = envelope ? juce::String (moduleId) : specialized ? juce::String (ed) : juce::String ("generic"); title = n->node->spec.name;
-    showHero = (kind == "generic" || kind == "juce_dsp") && ! showFilterPreview;
+    showHero = (kind == "generic" || kind == "juce_dsp" || kind == "delay") && ! showFilterPreview;
     {   // v33 insights
         if (fnPlot.getParentComponent() == nullptr) addChildComponent (fnPlot);
         if (specPreview.getParentComponent() == nullptr) addChildComponent (specPreview);
         const auto& gdef = graphs::graphFor (n->node->spec);
-        fnPlot.setVisible (showHero && gdef.kind == graphs::Kind::None && insight::FunctionPlot::suits (*n->node));
-        specPreview.setVisible (showHero && insight::SpectrumPreview::suits (*n->node));
+        fnPlot.setVisible (showHero && !nativeMonitor && gdef.kind == graphs::Kind::None && insight::FunctionPlot::suits (*n->node));
+        specPreview.setVisible (showHero && !nativeMonitor && insight::SpectrumPreview::suits (*n->node));
         layoutInsights();
     }
     stepLane = 0;
@@ -2009,7 +2111,7 @@ bool ModuleEditorOverlay::open (int id)
             const juce::ScopedLock lock (proc.patchLock);
             if (auto* node = proc.patch.find (nodeId); node && node->type == "step_seq" && box.getSelectedId() > 0)
             {
-                proc.pushUndo ("Step sequencer settings");
+                if(!testingSteps) proc.pushUndo ("Step sequencer settings");
                 node->node->setParam (param, (float) (box.getSelectedId() - (param == 0 ? 0 : 1)));
                 repaint();
             }
@@ -2031,18 +2133,41 @@ bool ModuleEditorOverlay::open (int id)
     const bool smp = ed == "sampler";
     const bool granular = ed == "sample";
     if (ed == "resynth") { sampleZoom = 1.0f; sampleViewStart = 0.0f; }
-    samplerParams->setVisible (smp);
+    melodya.reset();
+    if (moduleId == "melodya") {
+        melodya = std::make_unique<MelodyaEditor>(proc,id);
+        addAndMakeVisible(*melodya);
+    }
+    samplerParams->setVisible (smp && !melodya);
     granularParams->setVisible (granular);
     juceDspParams->setVisible (ed == "juce_dsp" || ed == "compressor" || ed == "vocoder" || ed == "delay" || ed == "suppressor" || ed == "limiter" || ed == "proeq" || ed == "transient");
     envelopeParams->setVisible (envelope);
-    genericParams->setVisible (! specialized);
-    if (! specialized)
+    const bool curveParameters = ed == "curve" || ed == "specfilter" || ed == "steps";
+    genericParams->setVisible ((!specialized || curveParameters) && sgui::panelbounds::hasControls(n->node->spec.params));
+    if (genericParams->isVisible())
     {
         std::vector<int> allParams;
         allParams.reserve ((size_t) n->node->numParams());
         for (int i = 0; i < n->node->numParams(); ++i)
-            if (n->node->spec.params[(size_t) i].name != "Unused") allParams.push_back (i);
-        genericParams->setNode (id, { ParamPanel::Group { "All module controls", std::move (allParams), categoryColour (n->node->spec.cat) } }, "module parameter");
+            {
+            const auto& name = n->node->spec.params[(size_t) i].name;
+            if (name == "Unused") continue;
+            allParams.push_back (i);
+            }
+        if (ed == "steps")
+        {
+            std::vector<int> hidden {0,1,3};
+            for (int i=5;i<n->node->numParams();++i) hidden.push_back(i);
+            genericParams->setNode(id, {{"Step controls",{2,4},categoryColour(n->node->spec.cat)},
+                                        {"__hidden__",std::move(hidden),{}}}, "Step sequencer");
+        }
+        else
+        {
+            std::vector<int> knobs, choices;
+            for (int p:allParams) (n->node->spec.params[(size_t)p].isChoice()?choices:knobs).push_back(p);
+            genericParams->setNode(id, {{"Parameters",std::move(knobs),categoryColour(n->node->spec.cat)},
+                                        {"Modes",std::move(choices),col::accent2}}, "module parameter");
+        }
     }
     if (moduleId == "adsr")
         envelopeParams->setNode (id, { ParamPanel::Group { "Envelope", { 0, 1, 4, 2, 3 }, categoryColour (n->node->spec.cat) },
@@ -2054,6 +2179,14 @@ bool ModuleEditorOverlay::open (int id)
     for (auto* b : { &bpmDouble, &bpmHalf, &bpmAuto, &rootBtn, &onsetSnapBtn, &autoWarpBtn }) b->setVisible (smp);
     samplePencilBtn.setVisible (false); samplePencilBtn.setToggleState (false, juce::dontSendNotification);   // v55: removed (redundant)
     markerDensity.setVisible (smp);
+    transcribeTab.setVisible (smp);
+    ++transcriptionGeneration;
+    transcriptionBusy = false;
+    transcribedMidi = juce::File();
+    transcribedSource.reset();
+    transcribeTab.setEnabled (true);
+    transcribeTab.setButtonText ("Transcribe to MIDI");
+    transcribeTab.setTooltip ("Detect polyphonic notes in the original sample.");
     sampleRenderBtn.setVisible (smp); renderedSamplerFile = juce::File();
     samplerMetro.setVisible (smp); samplerMetroVol.setVisible (smp);
     samplePlayBtn.setVisible (smp || granular);
@@ -2445,6 +2578,26 @@ void ModuleEditorOverlay::pushCurve()
 void ModuleEditorOverlay::timerCallback()
 {
     if (! isVisible() && !(kind == "sampler" && auditionNote >= 0)) return;
+    if (kind == "sampler" && (transcriptionBusy || transcribedMidi != juce::File()))
+    {
+        bool changed;
+        {
+            const juce::ScopedLock lock (proc.patchLock);
+            auto* entry = proc.patch.find (nodeId);
+            auto* sm = entry ? dynamic_cast<sg::SamplerNode*> (entry->node.get()) : nullptr;
+            changed = !sm || !transcribedSource.lock() || sm->transcriptionSource() != transcribedSource.lock();
+        }
+        if (changed)
+        {
+            ++transcriptionGeneration;
+            transcriptionBusy = false;
+            transcribedMidi = juce::File();
+            transcribedSource.reset();
+            transcribeTab.setEnabled (true);
+            transcribeTab.setButtonText ("Transcribe to MIDI");
+            transcribeTab.setTooltip ("Detect polyphonic notes in the original sample.");
+        }
+    }
     if (kind == "sampler" && auditionNote >= 0)
     {
         const juce::ScopedLock sl (proc.patchLock);
@@ -2618,7 +2771,7 @@ void ModuleEditorOverlay::loadAudioB()
 
 juce::Rectangle<float> ModuleEditorOverlay::waveArea() const
 {
-    auto r = getLocalBounds().toFloat().reduced (16.0f).withTrimmedTop (52.0f).withTrimmedBottom (24.0f);
+    auto r = getLocalBounds().toFloat().reduced (16.0f,0.0f).withTrimmedTop ((float)editorBodyTop).withTrimmedBottom (30.0f);
     if (samplerParams != nullptr && samplerParams->isVisible() && samplerParams->getHeight() > 0)
         r.setBottom (std::min (r.getBottom(), (float) samplerParams->getY() - 8.0f));
     if (granularParams != nullptr && granularParams->isVisible() && granularParams->getHeight() > 0)
@@ -2642,128 +2795,153 @@ void ModuleEditorOverlay::layoutInsights()
 
 void ModuleEditorOverlay::resized()
 {
-    layoutInsights();
-    auto r = getLocalBounds().reduced (14).removeFromTop (34);
-    r.removeFromLeft (220);
-    closeBtn.setBounds (r.removeFromRight (70).reduced (2));
-    r.removeFromRight (8);
-    if (samplePlayBtn.isVisible())
+    auto full = getLocalBounds().reduced(14, 0);
+    const int rowHeight = juce::jmax(34, juce::roundToInt(30.f * juce::jmax(1.f, textScaleRef())));
+    editorHeaderHeight = rowHeight;
+    auto header = full.withY(10).withHeight(rowHeight);
+    closeBtn.setBounds(header.removeFromRight(juce::jmin(85, header.getWidth())).reduced(2));
+    modulePresetsButton.setBounds(header.removeFromRight(juce::jmin(175, header.getWidth())).reduced(2));
+    // Keep the title independent from the toolbar. All optional controls share
+    // wrap-aware rows; the workspace starts below the last occupied row.
+    int y = header.getBottom() + 4, x = full.getX();
+    bool used = false;
+    auto place = [&](juce::Component& c, int naturalWidth)
     {
-        samplePlayBtn.setBounds (r.removeFromLeft (68).reduced (2));
-        r.removeFromLeft (3);
-        sampleInfiniteBtn.setBounds (r.removeFromLeft (78).reduced (2));
-        if (samplerMetro.isVisible()) { samplerMetro.setBounds (r.removeFromLeft (60).reduced (2)); samplerMetroVol.setBounds (r.removeFromLeft (32).reduced (2)); }
-        if (sampleRenderBtn.isVisible()) sampleRenderBtn.setBounds (r.removeFromLeft (110).reduced (2));
-        modulePresetsButton.setBounds (r.removeFromLeft (124).reduced (2));
-        r.removeFromLeft (8);
-    }
-    else
-    {
-        modulePresetsButton.setBounds (r.removeFromRight (124).reduced (2));
-        r.removeFromRight (8);
-        if (compressorDelta.isVisible()) compressorDelta.setBounds (r.removeFromRight (76).reduced (2));
-        if (vocoderDepth.isVisible()) vocoderDepth.setBounds (r.removeFromRight (162).reduced (2));
-    }
-    if (loadBtn.isVisible()) loadBtn.setBounds (r.removeFromLeft (130).reduced (2));
+        if (!c.isVisible()) { c.setBounds({}); return; }
+        const int w = juce::jmin(full.getWidth(), juce::roundToInt(naturalWidth * juce::jmax(1.f, textScaleRef()) * .9f));
+        if (x != full.getX() && x + w > full.getRight()) { x = full.getX(); y += rowHeight; }
+        c.setBounds(juce::Rectangle<int>(x,y,w,rowHeight).reduced(2,2));
+        x += w; used = true;
+    };
+    place(loadBtn,138); place(loadBBtn,112); place(clearBBtn,90);
+    place(samplePlayBtn,84); place(sampleInfiniteBtn,92); place(samplerMetro,78); place(samplerMetroVol,46);
+    place(sampleRenderBtn,132); place(transcribeTab,190);
+    place(bpmHalf,56); place(bpmDouble,56); place(bpmAuto,106); place(rootBtn,106);
+    place(onsetSnapBtn,122); place(autoWarpBtn,105); place(markerDensity,130);
+    badgeBpm = badgeKey = badgeFormant = {};
     if (bpmAuto.isVisible())
     {
-        r.removeFromLeft (12);
-        bpmHalf.setBounds (r.removeFromLeft (44).reduced (2));
-        bpmDouble.setBounds (r.removeFromLeft (44).reduced (2));
-        bpmAuto.setBounds (r.removeFromLeft (92).reduced (2));
-        r.removeFromLeft (8);
-        rootBtn.setBounds (r.removeFromLeft (92).reduced (2));
-        onsetSnapBtn.setBounds (r.removeFromLeft (104).reduced (2));
-        autoWarpBtn.setBounds (r.removeFromLeft (84).reduced (2));
-        markerDensity.setBounds (r.removeFromLeft (112).reduced (2, 6));
-        // v54: tempo, key and formant badges sit in this row, then Close
-        r.removeFromLeft (6);
-        badgeBpm = r.removeFromLeft (84).reduced (2, 1).toFloat();
-        badgeKey = r.removeFromLeft (100).reduced (2, 1).toFloat();
-        badgeFormant = {};                 // v59: the formant mini graph is removed
-        r.removeFromLeft (6);
-        closeBtn.setBounds (r.removeFromLeft (62).reduced (2));
+        const int badgeWidth = juce::roundToInt(100.f * juce::jmax(1.f,textScaleRef()));
+        if (full.getRight()-x >= badgeWidth*2) {
+            badgeBpm = juce::Rectangle<int>(x,y,badgeWidth,rowHeight).reduced(2).toFloat();
+            badgeKey = juce::Rectangle<int>(x+badgeWidth,y,badgeWidth,rowHeight).reduced(2).toFloat();
+        }
     }
-    else badgeBpm = badgeKey = badgeFormant = {};
-    if (loadBBtn.isVisible()) { loadBBtn.setBounds (r.removeFromLeft (100).reduced (2)); clearBBtn.setBounds (r.removeFromLeft (80).reduced (2)); }
-    if (drawFilterBtn.isVisible())
+    place(compressorDelta,104); place(vocoderDepth,180);
+    place(drawFilterBtn,110); place(drawRezBtn,100); place(drawOpsBtn,115);
+    place(curveSel,220); place(presetBtn,95); place(opsBtn,80); place(gridBox,112); place(snapBtn,74); place(pencilBtn,84);
+    if (kind == "steps") { place(stepCountBox,120); place(stepRateBox,150); place(stepClockBox,160); }
+    editorBodyTop = y + (used ? rowHeight : 0) + 6;
+    auto body = full.withTop(juce::jmin(full.getBottom(), editorBodyTop)).withTrimmedBottom(30);
+    auto panelAtBottom = [&](ParamPanel& panel, juce::Rectangle<int> area, int percent)
     {
-        drawFilterBtn.setBounds (r.removeFromLeft (100).reduced (2));
-        drawRezBtn.setBounds (r.removeFromLeft (86).reduced (2));
-        drawOpsBtn.setBounds (r.removeFromLeft (100).reduced (2));
-        r.removeFromLeft (10);
-    }
-    if (curveSel.isVisible()) curveSel.setBounds (r.removeFromLeft (230).reduced (2));
-    presetBtn.setBounds (r.removeFromLeft (84).reduced (2));
-    opsBtn.setBounds (r.removeFromLeft (64).reduced (2));
-    gridBox.setBounds (r.removeFromLeft (100).reduced (2));
-    snapBtn.setBounds (r.removeFromLeft (60).reduced (2));
-    pencilBtn.setBounds (r.removeFromLeft (70).reduced (2));
-    auto body = getLocalBounds().reduced (14).withTrimmedTop (44);
-    if (kind == "specfilter") body.removeFromTop (body.getHeight() * 2 / 5);
-    curveEd.setBounds (body);
-    if (samplerParams->isVisible())
-    {
-        auto pb = getLocalBounds().reduced (14).withTrimmedBottom (22);
-        samplerParams->setBounds (pb.removeFromBottom (juce::jlimit (110, juce::jmax (110, getHeight() / 2), samplerParams->idealHeight (pb.getWidth()))));
-    }
-    if (granularParams->isVisible())
-    {
-        auto pb = getLocalBounds().reduced (14).withTrimmedTop (getHeight() * 3 / 5).withTrimmedBottom (22);
-        granularParams->setBounds (pb.removeFromBottom (juce::jlimit (juce::jmin (130, pb.getHeight()), pb.getHeight(), granularParams->idealHeight (pb.getWidth()))));   // v70
-    }
+        const int height = productlayout::fittedPanelHeight(area.getHeight(), panel.idealHeight(area.getWidth()), percent);
+        panel.setBounds(area.removeFromBottom(height));
+    };
+    if (melodya) melodya->setBounds(body);
+    if (samplerParams->isVisible()) panelAtBottom(*samplerParams, body, 50);
+    if (granularParams->isVisible()) panelAtBottom(*granularParams, body, 50);
     if (juceDspParams->isVisible())
     {
         if (kind == "proeq")
         {
-            auto pb = getLocalBounds().reduced(18).withTrimmedTop(48).withTrimmedBottom(22);
+            auto pb = body.reduced(4,0);
             const int width = std::min(pb.getWidth(), 560);
-            const int height = std::min(pb.getHeight()/2, juceDspParams->idealHeight(width));
-            auto panel = pb.removeFromBottom(height).withSizeKeepingCentre(width,height);
-            juceDspParams->setBounds(panel);
+            const int height = productlayout::fittedPanelHeight(pb.getHeight(),juceDspParams->idealHeight(width));
+            juceDspParams->setBounds(pb.removeFromBottom(height).withSizeKeepingCentre(width,height));
             juceDspParams->toFront(false);
         }
-        else if (kind == "compressor" || kind == "vocoder" || kind == "suppressor" || kind == "limiter" || kind == "transient")
-        {
-            auto pb = getLocalBounds().reduced (18, 0).withTrimmedBottom (22);
-            const int height = std::min (pb.getHeight() / 2, juceDspParams->idealHeight (pb.getWidth()));
-            juceDspParams->setBounds (pb.removeFromBottom (height));
-        }
-        else
-        {
-            auto area = getLocalBounds().reduced (18).withTrimmedTop (48).withTrimmedBottom (24);
-            if (showFilterPreview) area = area.withTop (filterPreviewArea().getBottom() + 10);
-            else if (showHero) area = area.withTop ((int) heroArea().getBottom() + 10);
-            // v70: the knob panel takes the height its sections need (no stretched, mostly empty sections)
-            juceDspParams->setBounds (area.removeFromTop (juce::jmin (area.getHeight(), juceDspParams->idealHeight (area.getWidth()))));
-        }
+        else panelAtBottom(*juceDspParams, body.reduced(4,0), 50);
     }
-    if (envelopeParams->isVisible())
+    if (envelopeParams->isVisible()) panelAtBottom(*envelopeParams,body.reduced(6,0),50);
+    if (genericParams->isVisible()) panelAtBottom(*genericParams,body.reduced(4,0),
+                                                 kind == "specfilter" || kind == "curve" || kind == "steps" ? 38 : 50);
+    if (curveEd.isVisible())
     {
-        auto area = getLocalBounds().reduced (20);
-        const int maxPanelHeight = juce::jmax (1, area.getHeight() / 2);
-        const int panelHeight = juce::jlimit (140, maxPanelHeight, envelopeParams->idealHeight (area.getWidth()));
-        envelopeParams->setBounds (area.removeFromBottom (panelHeight).withTrimmedTop (4).withTrimmedBottom (20));
+        auto plot = curveWorkspace();
+        if (kind == "specfilter") plot.removeFromTop(plot.getHeight()*2/5);
+        curveEd.setBounds(plot);
     }
-    if (genericParams->isVisible())
+    layoutInsights();
+}
+
+void ModuleEditorOverlay::auditStepBindings(juce::XmlElement& test)
+{
+    if(kind!="steps") return;
+    auto* entry=proc.patch.find(nodeId);
+    if(!entry || !entry->node || entry->type!="step_seq") return;
+    auto node=entry->node;
+    juce::ScopedValueSetter<bool> guard(testingSteps,true);
+    auto check=[&](juce::ComboBox& box,int param){
+        const int saved=box.getSelectedId(), original=node->pi(param);
+        const int target=saved==1?box.getNumItems():1;
+        const int offset=param==0?0:1;
+        const bool available=box.isVisible() && box.isEnabled() && box.getNumItems()>1;
+        if(available)box.setSelectedId(target,juce::sendNotificationSync);
+        const bool changed=available && saved==original+offset && node->pi(param)==target-offset;
+        box.setSelectedId(saved,juce::dontSendNotification);
+        node->setParam(param,float(original));
+        if(!changed || node->pi(param)!=original)
+            layoutaudit::finding(test,"FAIL","STEP_SELECTOR","Source/UI/ModuleEditors.cpp",
+                juce::String(node->spec.params[(size_t)param].name),"Selector writes and restores its parameter",
+                "Unavailable or mismatched selector","Check the selected ID mapping and change callback.",box.getBounds());
+    };
+    check(stepCountBox,0); check(stepRateBox,1); check(stepClockBox,3);
+    test.setAttribute("stepSelectorsTested",3);
+}
+
+void ModuleEditorOverlay::auditLayout(juce::XmlElement& test, juce::Rectangle<int>* plot) const
+{
+    const auto source = "Source/UI/ModuleEditors.cpp: ModuleEditorOverlay::resized";
+    juce::Rectangle<int> graph, controls;
+    if (showFilterPreview)
     {
-        auto area = getLocalBounds().reduced (18).withTrimmedTop (48).withTrimmedBottom (18);
-        if (showFilterPreview) area = area.withTop (filterPreviewArea().getBottom() + 10);
-        else if (showHero) area = area.withTop ((int) heroArea().getBottom() + 10);
-        genericParams->setBounds (area);
+        graph = filterPreviewArea();
+        const auto* panel = genericParams->isVisible() ? genericParams.get() : juceDspParams.get();
+        if (panel->isVisible()) controls = panel->getBounds();
     }
-    if (kind == "steps")
+    else if (envelopeParams->isVisible())
     {
-        auto row = getLocalBounds().reduced (24).withTrimmedTop (32).removeFromTop (30);
-        stepCountBox.setBounds (row.removeFromLeft (110).reduced (2));
-        stepRateBox.setBounds (row.removeFromLeft (130).reduced (2));
-        stepClockBox.setBounds (row.removeFromLeft (130).reduced (2));
+        graph = envelopeGraphArea().getSmallestIntegerContainer();
+        controls = envelopeParams->getBounds();
+    }
+    else if (genericParams->isVisible() && showHero)
+    { graph = heroArea().getSmallestIntegerContainer(); controls=genericParams->getBounds(); }
+    else if (curveEd.isVisible() && genericParams->isVisible())
+    { graph=curveWorkspace(); controls=genericParams->getBounds(); }
+    else if (kind == "steps" && genericParams->isVisible())
+    { graph=stepArea().getSmallestIntegerContainer(); controls=genericParams->getBounds(); }
+    else if ((kind == "sample" || kind == "sampler") && !melodya)
+    { graph=waveArea().getSmallestIntegerContainer(); controls=(kind=="sample"?granularParams:samplerParams)->getBounds(); }
+    else if (juceDspParams->isVisible() && kind != "proeq")
+    { graph=(showHero?heroArea():compressorGraphArea()).getSmallestIntegerContainer(); controls=juceDspParams->getBounds(); }
+    else return;
+    if(plot) *plot=graph;
+    test.setAttribute("graphBounds", layoutaudit::rect(graph));
+    test.setAttribute("controlBounds", layoutaudit::rect(controls));
+    layoutaudit::checkBounds(test, source, "Graph", graph, getLocalBounds());
+    if (!controls.isEmpty())
+    {
+        layoutaudit::checkBounds(test, source, "Parameters", controls, getLocalBounds());
+        const int gap = controls.getY() - graph.getBottom();
+        if (gap < -1)
+            layoutaudit::finding(test, "FAIL", "GRAPH_OVERLAP", source, "Graph / parameters", "No overlap",
+                                 juce::String(-gap) + " px overlap", "Use one layout for graph painting and panel positioning.", graph);
+        else if (gap > 24)
+            layoutaudit::finding(test, "WARN", "EXCESS_GRAPH_GAP", source, "Graph / parameters", "Gap <= 24 px",
+                                 juce::String(gap) + " px", "Place parameters immediately below the display.", graph);
+        const int bottom = getHeight() - controls.getBottom();
+        if (bottom > 48)
+            layoutaudit::finding(test, "WARN", "EXCESS_BOTTOM_GAP", source, "Parameters / editor bottom", "Padding <= 48 px",
+                                 juce::String(bottom) + " px", "Reallocate unused height to the graph or compact the view.", controls);
     }
 }
 
 juce::Rectangle<float> ModuleEditorOverlay::stepArea() const
 {
-    return getLocalBounds().toFloat().reduced (24.0f).withTrimmedTop (78.0f).withTrimmedBottom (35.0f);
+    auto r = getLocalBounds().toFloat().reduced(24.f, 0.f).withTrimmedTop((float)editorBodyTop).withTrimmedBottom(30.f);
+    if (genericParams->isVisible()) r.setBottom(juce::jmax(r.getY(),float(genericParams->getY()-8)));
+    return r;
 }
 
 void ModuleEditorOverlay::drawSteps (juce::Graphics& g)
@@ -2777,7 +2955,8 @@ void ModuleEditorOverlay::drawSteps (juce::Graphics& g)
     const int length = seq.pi (0);
     const int playhead = (int) seq.displayValue.load (std::memory_order_relaxed);
     const float width = r.getWidth() / 16.0f;
-    const float zero = r.getY() + (r.getHeight() - 42.0f) * 0.5f;
+    const float valueHeight = juce::jmax(1.f,r.getHeight()-42.f);
+    const float zero = r.getY() + valueHeight * .5f;
     g.setFont (uiFont (12.0f, true));
     for (int i = 0; i < 16; ++i)
     {
@@ -2786,7 +2965,7 @@ void ModuleEditorOverlay::drawSteps (juce::Graphics& g)
         cell.removeFromBottom (14.0f);
         g.setColour (i == playhead ? accent.withAlpha (0.16f) : col::panel);
         g.fillRoundedRectangle (cell, 4.0f);
-        const float y = zero - seq.p (5 + i) * (r.getHeight() - 48.0f) * 0.5f;
+        const float y = zero - seq.p (5 + i) * valueHeight * .5f;
         g.setColour (accent.withAlpha (i < length ? 0.75f : 0.20f));
         g.fillRect (cell.getX() + 3.0f, std::min (y, zero), std::max (1.0f, cell.getWidth() - 6.0f), std::max (1.0f, std::abs (y - zero)));
         g.setColour (col::outline);
@@ -2833,15 +3012,22 @@ void ModuleEditorOverlay::editSteps (juce::Point<float> pt, bool start, bool era
 
 juce::Rectangle<float> ModuleEditorOverlay::envelopeGraphArea() const
 {
-    auto area = getLocalBounds().reduced (28).withTrimmedTop (54).toFloat();
-    if (envelopeParams != nullptr && envelopeParams->isVisible()) area.setBottom ((float) envelopeParams->getY() - 18.0f);
+    auto area = getLocalBounds().reduced (20, 0).withTrimmedTop(editorBodyTop).withTrimmedBottom(30).toFloat();
+    if (envelopeParams != nullptr && envelopeParams->isVisible()) area.setBottom ((float) envelopeParams->getY() - 6.0f);
     return area;
+}
+
+juce::Rectangle<int> ModuleEditorOverlay::curveWorkspace() const
+{
+    auto body = getLocalBounds().reduced(14,0).withTrimmedTop(editorBodyTop).withTrimmedBottom(30);
+    if (genericParams->isVisible()) body.setBottom(juce::jmax(body.getY(),genericParams->getY()-8));
+    return body;
 }
 
 juce::Rectangle<float> ModuleEditorOverlay::responsePanel() const
 {
-    auto body = getLocalBounds().reduced (14).withTrimmedTop (44).toFloat();
-    return body.removeFromTop (body.getHeight() * 0.4f).withTrimmedBottom (8.0f);
+    auto body = curveWorkspace().toFloat();
+    return body.removeFromTop(body.getHeight()*0.4f).withTrimmedBottom(8.0f);
 }
 
 void ModuleEditorOverlay::drawOnResponse (juce::Point<float> pt, bool start)
@@ -3407,8 +3593,11 @@ void ModuleEditorOverlay::drawGranular (juce::Graphics& g)
 
 juce::Rectangle<float> ModuleEditorOverlay::heroArea() const
 {
-    auto r = getLocalBounds().reduced (18).withTrimmedTop (48).toFloat();
-    return r.removeFromTop (juce::jlimit (150.0f, 340.0f, r.getHeight() * 0.42f));
+    auto area = getLocalBounds().reduced(18,0).withTrimmedTop(editorBodyTop).withTrimmedBottom(30);
+    const auto* params = genericParams->isVisible() ? genericParams.get() : juceDspParams.get();
+    if (params->isVisible() && params->getHeight()>0)
+        area.setBottom(juce::jmax(area.getY(),params->getY()-10));
+    return area.toFloat();
 }
 
 // Modules without a dedicated editor: left = the module's own graph (transfer curve, response, envelope, LFO shape...)
@@ -3423,12 +3612,23 @@ void ModuleEditorOverlay::drawHero (juce::Graphics& g)
     if (node == nullptr) return;
     const auto acc = categoryColour (node->spec.cat);
     auto area = heroArea();
+    const auto& ed=node->spec.editor;
+    if (ed=="scope" || ed=="scope4" || ed=="spectrum_view" || ed=="xy_view" || ed=="eq_spectrogram" || ed=="readout")
+    {
+        const juce::ScopedLock lock(proc.patchLock);
+        if (auto* entry=proc.patch.find(nodeId);entry && entry->node==node) {
+            bool animated=false;
+            drawModuleDisplay(proc,g,*entry,area,animated);
+        }
+        return;
+    }
     const auto& gd = graphs::graphFor (node->spec);
     const auto* ring = node->displayRing();
     const auto* readout = dynamic_cast<const sg::PitchReadout*> (node.get());
     const bool hasLeft = gd.kind != graphs::Kind::None || ring != nullptr || fnPlot.isVisible() || readout != nullptr;
-    auto left = hasLeft ? area.removeFromLeft (area.getWidth() * 0.58f) : juce::Rectangle<float>();
-    if (hasLeft) area.removeFromLeft (10.0f);
+    const bool monitorOnly=hasLeft && node->spec.outs.empty();
+    auto left = hasLeft ? area.removeFromLeft (monitorOnly?area.getWidth():area.getWidth() * 0.58f) : juce::Rectangle<float>();
+    if (hasLeft && !monitorOnly) area.removeFromLeft (10.0f);
     auto card = [&] (juce::Rectangle<float> r, const juce::String& caption)
     {
         g.setColour (col::panel); g.fillRoundedRectangle (r, 8.0f);
@@ -3495,7 +3695,7 @@ void ModuleEditorOverlay::drawHero (juce::Graphics& g)
             g.setColour (acc); g.strokePath (p, juce::PathStrokeType (1.6f));
         }
     }
-    if (specPreview.isVisible()) return;          // v33: the spectrum preview component replaces the output monitor
+    if (monitorOnly || specPreview.isVisible()) return;          // v33: the spectrum preview component replaces the output monitor
     auto plot = card (area, heroAudio ? "OUTPUT LEVEL" : "OUTPUT");
     if (heroHistN < 2)
     {
@@ -3536,7 +3736,11 @@ void ModuleEditorOverlay::drawHero (juce::Graphics& g)
 
 juce::Rectangle<int> ModuleEditorOverlay::filterPreviewArea() const
 {
-    return getLocalBounds().reduced (18, 0).withTrimmedTop (54).removeFromTop (getHeight() * 2 / 5);
+    auto area = getLocalBounds().reduced(18,0).withTrimmedTop(editorBodyTop).withTrimmedBottom(30);
+    const auto* params = genericParams->isVisible() ? genericParams.get() : juceDspParams.get();
+    if (params->isVisible() && params->getHeight()>0)
+        area.setBottom(juce::jmax(area.getY(),params->getY()-10));
+    return area;
 }
 
 void ModuleEditorOverlay::drawFilterPreview (juce::Graphics& g)
@@ -3668,7 +3872,7 @@ void ModuleEditorOverlay::drawFilterPreview (juce::Graphics& g)
 
 juce::Rectangle<float> ModuleEditorOverlay::compressorGraphArea() const
 {
-    return getLocalBounds().reduced (22, 0).withTrimmedTop (62)
+    return getLocalBounds().reduced (22, 0).withTrimmedTop(editorBodyTop)
         .withBottom (kind == "proeq" ? getHeight()-22 : juceDspParams->getY() - 10).toFloat();
 }
 
@@ -4067,10 +4271,11 @@ void ModuleEditorOverlay::drawVocoder (juce::Graphics& g)
 void ModuleEditorOverlay::paint (juce::Graphics& g)
 {
     g.fillAll (col::bg);
-    auto top = getLocalBounds().reduced (14).removeFromTop (34);
+    auto top = getLocalBounds().reduced(14,0).withY(10).withHeight(editorHeaderHeight);
+    top.setRight(juce::jmax(top.getX(),modulePresetsButton.getX()-4));
     g.setColour (col::text); g.setFont (uiFont (17.0f, true));
-    g.drawText (title + (kind == "specfilter" ? "  -  filter & rez" : (kind == "curve" ? "  -  shape editor" : (kind == "compressor" ? "  -  dynamics" : kind == "proeq" ? "  -  dynamic M/S equalizer" : kind == "limiter" ? "  -  true-peak brickwall" : kind == "transient" ? "  -  attack / body / sustain" : kind == "suppressor" ? "  -  adaptive resonance suppression" : (kind == "adsr" || kind == "ad" ? "  -  envelope editor" : "")))), top.removeFromLeft (kind == "sampler" ? 210 : 420), juce::Justification::centredLeft);
-    if (kind == "sampler") drawSampler (g);
+    g.drawText (title + (kind == "specfilter" ? "  -  filter & rez" : (kind == "curve" ? "  -  shape editor" : (kind == "compressor" ? "  -  dynamics" : kind == "proeq" ? "  -  dynamic M/S equalizer" : kind == "limiter" ? "  -  true-peak brickwall" : kind == "transient" ? "  -  attack / body / sustain" : kind == "suppressor" ? "  -  adaptive resonance suppression" : (kind == "adsr" || kind == "ad" ? "  -  envelope editor" : "")))), top, juce::Justification::centredLeft, true);
+    if (kind == "sampler" && !melodya) drawSampler (g);
     else if (kind == "resynth") drawResynth (g);
     else if (kind == "sample") drawGranular (g);
     else if (kind == "specfilter") drawResponse (g, responsePanel());

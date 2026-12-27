@@ -14,53 +14,62 @@ static constexpr int kMaxProcess = 4096;          // largest block the engine ha
 // Convolver
 ConvolverNode::ConvolverNode (const sg::NodeSpec& s) : sg::Node (s)
 {
-    // out of the box: a small stereo room (decaying, slightly coloured noise, 1.2 s)
-    const double impulseRate = 48000.0;
-    const int len = (int) (impulseRate * 1.2);
-    std::vector<float> l ((size_t) len), r ((size_t) len);
-    juce::Random rnd (7);
-    float lpL = 0, lpR = 0;
-    for (int i = 0; i < len; ++i)
-    {
-        const float t = (float) i / (float) impulseRate;
-        const float env = std::exp (-t * 5.8f) * (i < 96 ? (float) i / 96.0f : 1.0f);
-        const float k = 0.35f + 0.6f * std::exp (-t * 3.0f);                     // darker as it decays
-        lpL += (rnd.nextFloat() * 2.0f - 1.0f - lpL) * k; lpR += (rnd.nextFloat() * 2.0f - 1.0f - lpR) * k;
-        l[(size_t) i] = lpL * env; r[(size_t) i] = lpR * env;
-    }
-    l[0] = 0.6f; r[0] = 0.6f;
-    irL = std::move (l); irR = std::move (r); irSr = sr; name = "Small Room (built-in)";
+    // Generate the deterministic factory response once. Each node owns its copy.
+    static const auto room = [] {
+        // out of the box: a small stereo room (decaying, slightly coloured noise, 1.2 s)
+        const double impulseRate = 48000.0;
+        const int len = (int) (impulseRate * 1.2);
+        std::vector<float> l ((size_t) len), r ((size_t) len);
+        juce::Random rnd (7);
+        float lpL = 0, lpR = 0;
+        for (int i = 0; i < len; ++i)
+        {
+            const float t = (float) i / (float) impulseRate;
+            const float env = std::exp (-t * 5.8f) * (i < 96 ? (float) i / 96.0f : 1.0f);
+            const float k = 0.35f + 0.6f * std::exp (-t * 3.0f);                     // darker as it decays
+            lpL += (rnd.nextFloat() * 2.0f - 1.0f - lpL) * k; lpR += (rnd.nextFloat() * 2.0f - 1.0f - lpR) * k;
+            l[(size_t) i] = lpL * env; r[(size_t) i] = lpR * env;
+        }
+        l[0] = 0.6f; r[0] = 0.6f;
+        return std::make_pair(std::move(l), std::move(r));
+    }();
+    irL = room.first; irR = room.second; irSr = 48000.0; name = "Small Room (built-in)";
 }
 
 void ConvolverNode::prepare (float sampleRate)
 {
     sg::Node::prepare (sampleRate);
     const juce::dsp::ProcessSpec processSpec { (double) sampleRate, (juce::uint32) kMaxProcess, 2 };
-    conv.prepare (processSpec);
+    prepared = true;
+    lastNorm = pi(pNormalise);
+    pushImpulse(); // load before prepare so the first render uses the selected IR
+    auto convolutionSpec = processSpec;
+    convolutionSpec.maximumBlockSize = sg::kMaxBlock;
+    conv.prepare (convolutionSpec);
     pre.setMaximumDelayInSamples ((int) (sampleRate * 0.25) + 8);
     pre.prepare (processSpec);
     lowCut.prepare (processSpec); highCut.prepare (processSpec);
     lowCut.setType (juce::dsp::FirstOrderTPTFilterType::highpass);
     highCut.setType (juce::dsp::FirstOrderTPTFilterType::lowpass);
-    work.setSize (4, kMaxProcess);
-    prepared = true;
+    work.setSize (2, kMaxProcess);
     lastLow = lastHigh = -1;
-    pushImpulse();
 }
 
 void ConvolverNode::pushImpulse()
 {
     if (! prepared) return;
     juce::AudioBuffer<float> b;
+    double rate;
     {
         const juce::ScopedLock sl (irLock);
         if (irL.empty()) return;
+        rate = irSr;
         b.setSize (2, (int) irL.size());
         b.copyFrom (0, 0, irL.data(), (int) irL.size());
         b.copyFrom (1, 0, (irR.size() == irL.size() ? irR : irL).data(), (int) irL.size());
     }
     // loadImpulseResponse is designed for any thread: the swap happens safely in the background
-    conv.loadImpulseResponse (std::move (b), irSr, juce::dsp::Convolution::Stereo::yes, juce::dsp::Convolution::Trim::yes,
+    conv.loadImpulseResponse (std::move (b), rate, juce::dsp::Convolution::Stereo::yes, juce::dsp::Convolution::Trim::yes,
                               pi (pNormalise) == 1 ? juce::dsp::Convolution::Normalise::yes : juce::dsp::Convolution::Normalise::no);
 }
 
@@ -104,7 +113,13 @@ void ConvolverNode::process (const sg::Ctx& c, const float* const* in, float* co
     juce::dsp::AudioBlock<float> block (chans, 2, (size_t) n);
     juce::dsp::ProcessContextReplacing<float> ctx (block);
     if (p (pPredelay) > 0.01f) pre.process (ctx);
-    conv.process (ctx);
+    // Oversampled callbacks can exceed the engine quantum.
+    for (int pos = 0; pos < n; pos += sg::kMaxBlock)
+    {
+        auto slice = block.getSubBlock((size_t)pos, (size_t)std::min(sg::kMaxBlock, n - pos));
+        juce::dsp::ProcessContextReplacing<float> part(slice);
+        conv.process(part);
+    }
     if (lastLow > 21.0f) lowCut.process (ctx);
     if (lastHigh < 19900.0f) highCut.process (ctx);
     for (int ch = 0; ch < 2; ++ch)
@@ -337,6 +352,8 @@ void registerModules()
         s.forceGlobal = true;
         r.add (s, [] (const NodeSpec& sp) { return std::unique_ptr<Node> (new NoiseGateNode (sp)); });
     }
+    // Keep the native 2-5 band crossover registered by SGModulesV23.
+    if (r.find("band_split") == nullptr)
     {
         NodeSpec s; s.id = "band_split"; s.name = "Band Split"; s.cat = Category::Filter;
         s.help = "Three phase-coherent bands (JUCE Linkwitz-Riley, 24 dB/oct): Low / Mid / High add back up to the input. "

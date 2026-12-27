@@ -21,6 +21,22 @@ public:
     explicit GridCanvas (SpectraGridProcessor& p);
     ~GridCanvas() override;
 
+    juce::Point<int> panelFace (const sg::PatchNode& node, std::vector<int>& knobs, std::vector<int>& choices) const
+    {
+        const auto face = layoutFor (node);
+        knobs = face.knobParam;
+        choices = face.choiceParam;
+        return { juce::roundToInt (face.bounds.getWidth()),
+                 juce::roundToInt (face.graph.getHeight() + face.display.getHeight()) };
+    }
+    void auditLayout(const sg::PatchNode& node, juce::XmlElement& result);
+    void paintPanelDisplay (juce::Graphics& g, const sg::PatchNode& node, juce::Rectangle<float> area)
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (area.toNearestInt());
+        drawDisplay (g, node, area);
+    }
+
     // callbacks to the editor
     std::function<void (int)> onSelectionChanged;      // primary node id (-1 = none)
     std::function<void (int)> onOpenEditor;            // custom editor for node
@@ -52,6 +68,7 @@ public:
     juce::Rectangle<float> graphRectOnScreen (int nodeId) const;        // the module's graph (tests / tooling)
     void select (int id, bool add = false);
     void clearSelection();
+    void showLoadedPatch();
     int primarySelection() const { return selected.empty() ? -1 : *selected.begin(); }   // v37
     void structureChanged();   // after undo / load
     void refreshAtDisplayRate();
@@ -123,6 +140,7 @@ private:
     int smartInput (const sg::PatchNode& n, sg::SigType from) const;
     int smartOutput (const sg::PatchNode& n, sg::SigType to) const;
     std::pair<int, int> dropTarget (juce::Point<float> world);    // node, port (-1 none) for the cable being dragged
+    HitInfo hitOnFace(const sg::PatchNode& n,const Layout& face,juce::Point<float> w);
     HitInfo hitTest (juce::Point<float> world);
     int hitCable (juce::Point<float> world);
     juce::Point<float> toWorld (juce::Point<float> s) const noexcept { return (s - offset) / zoom; }

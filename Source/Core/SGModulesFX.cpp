@@ -1635,6 +1635,7 @@ void registerFXModules (Registry& r)
       s.params.push_back (choice ("Right Sync", { "Free", "Tempo" }, 1));
       s.params.push_back (choice ("Right Division", kBeatNames, 3));
       s.params.push_back (prm ("Right Feedback", 0, 1.1f, 0.45f));
+      for (auto& param : s.params) if (param.name == "Time" || param.name == "Right Time" || param.name == "Mix" || param.name == "Width" || param.name == "R Offset") param.localSmoothing = true;
       s.editor = "delay"; reg<DelayNode> (r, s); }
     { auto s = mk ("chorus", "Chorus", Category::FX, "3-voice stereo chorus.");
       s.params = { prm ("Rate", 0, 20000, 0.8f, "Hz", 0.18f), prm ("Depth", 0, 1, 0.5f), prm ("Delay", 2, 30, 8, "ms"), prm ("Mix", 0, 1, 0.5f), prm ("Feedback", 0, 0.9f, 0) };

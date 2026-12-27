@@ -12,7 +12,8 @@ namespace sg::vulkan
 {
 inline constexpr uint32_t samples = 256, genes = 10, recordWords = 3 + 5 * genes, groupSize = 64;
 inline constexpr int equationOpcodes = 12;
-enum class Kernel { equation, neuralGradient, neuralInference, fftStage, equationGradient, typedGraph, recurrentGraph, mutatorInference, mutatorGradient, count };
+enum class Kernel { equation, neuralGradient, neuralInference, fftStage, equationGradient, typedGraph, recurrentGraph, mutatorInference, mutatorGradient, panelFFT, count };
+inline constexpr uint32_t panelBins = 4096;
 inline constexpr uint32_t typedInputs = 16, typedNodes = 256, typedRecord = 1 + 5 * typedNodes;
 inline constexpr uint32_t neuralHeader = 17, neuralInput = 3, neuralOutput = 17;
 
@@ -279,8 +280,9 @@ inline std::vector<uint32_t> equationShader (Kernel kernel = Kernel::equation)
             emit (body, OpLabel, { exit });
         }
     }
-    else if (kernel == Kernel::fftStage)
+    else if (kernel == Kernel::fftStage || kernel == Kernel::panelFFT)
     {
+        const auto fftSize = kernel == Kernel::panelFFT ? panelBins : samples;
         // Header: butterfly half-width. Then bit-ordered complex values and
         // a per-stage twiddle table. Each invocation writes one complex bin.
         const auto half = word (integer (0));
@@ -291,13 +293,13 @@ inline std::vector<uint32_t> equationShader (Kernel kernel = Kernel::equation)
         const auto b = add (a, half);
         const auto ar = add (integer (1), mul (a, integer (2)));
         const auto br = add (integer (1), mul (b, integer (2)));
-        const auto wr = add (integer (1 + samples * 2), mul (j, integer (2)));
+        const auto wr = add (integer (1 + fftSize * 2), mul (j, integer (2)));
         const auto r = load (br), i = load (add (br, integer (1)));
         const auto c = load (wr), s = load (add (wr, integer (1)));
         const auto upper = binary (OpUGreaterThanEqual, boolean, within, half);
         const auto sign = id();
         emit (body, OpSelect, { f32, sign, upper, real (-1), real (1) });
-        const auto out = add (add (integer (1 + samples * 2), mul (half, integer (2))), mul (sampleIndex, integer (2)));
+        const auto out = add (add (integer (1 + fftSize * 2), mul (half, integer (2))), mul (sampleIndex, integer (2)));
         store (out, fadd (load (ar), fmul (sign, fsub (fmul (r, c), fmul (i, s)))));
         store (add (out, integer (1)), fadd (load (add (ar, integer (1))), fmul (sign, fadd (fmul (r, s), fmul (i, c)))));
     }

@@ -8,10 +8,13 @@
 #include "SGCurve.h"
 #include "SGBeyondPhysics.h"
 #include "SGTrueBlackBox.h"
+#include "SGInstrumentModels.h"
 #include <thread>
+#include <condition_variable>
 #include <mutex>
 #include <atomic>
 #include <chrono>
+#include <type_traits>
 
 namespace sg
 {
@@ -1095,19 +1098,112 @@ struct BeyondPhysicsNode : VNode<beyond::Voice>
 struct BlackBoxVoice { blackbox::Network a,b,ar,br; blackbox::Guardian l,r; Decimator2x dl,dr; double fade=1; unsigned generation=0; blackbox::DNA old=blackbox::initial(), current=old; };
 struct TrueBlackBoxNode : VNode<BlackBoxVoice> {
     std::array<std::atomic<float>,48> published{}; std::atomic<unsigned> generation{0}; std::atomic<bool> stop{false}, evolve{true}, rollback{false}; std::atomic<float> mutation{.2f}; std::thread worker; std::mutex writer; blackbox::DNA block=blackbox::initial(); unsigned blockGen=0;
-    explicit TrueBlackBoxNode(const NodeSpec& s):VNode(s){publish(block);worker=std::thread([this]{uint32_t seed=9876543;auto stable=block;while(!stop.load()){std::this_thread::sleep_for(std::chrono::milliseconds(500));if(stop.load())break;if(rollback.exchange(false)){publish(stable);continue;}if(!evolve.load())continue;auto d=read();auto candidate=blackbox::mutate(d,seed,mutation.load());if(blackbox::validate(candidate)){stable=d;publish(candidate);}}});}
-    ~TrueBlackBoxNode() override {stop=true;if(worker.joinable())worker.join();}
+    std::mutex wakeMutex;
+    std::condition_variable wake;
+    explicit TrueBlackBoxNode(const NodeSpec& s):VNode(s)
+    {
+        publish(block);
+        worker=std::thread([this, stable=block]() mutable {
+            uint32_t seed=9876543;
+            while (!stop.load()) {
+                std::unique_lock<std::mutex> lock(wakeMutex);
+                if (wake.wait_for(lock,std::chrono::milliseconds(500),[this]{return stop.load();})) break;
+                lock.unlock();
+                if (rollback.exchange(false)) { publish(stable); continue; }
+                if (!evolve.load()) continue;
+                auto d=read();
+                auto candidate=blackbox::mutate(d,seed,mutation.load());
+                if (blackbox::validate(candidate)) { stable=d; publish(candidate); }
+            }
+        });
+    }
+    ~TrueBlackBoxNode() override
+    {
+        { std::lock_guard<std::mutex> lock(wakeMutex); stop=true; }
+        wake.notify_one();
+        if (worker.joinable()) worker.join();
+    }
     void publish(const blackbox::DNA& d){std::lock_guard<std::mutex> lock(writer);generation.fetch_add(1);for(int i=0;i<48;++i)published[i].store(d.w[i]);generation.fetch_add(1);}
     blackbox::DNA read() const {blackbox::DNA d;for(int i=0;i<48;++i)d.w[i]=published[i].load();return d;}
     void beginBlock(const GlobalInfo&) override {evolve=pi(8)==0;mutation=p(0)*p(1);auto g=generation.load();if(!(g&1)){auto d=read();if(g==generation.load()){block=d;blockGen=g;}}}
     void prepare(float rate) override {Node::prepare(rate);for(auto& v:st)v=BlackBoxVoice{};}
     void saveExtra(ExtraData& d) const override {blackbox::DNA x;unsigned g;do{g=generation.load();x=read();}while((g&1)||g!=generation.load());d.arrays["blackBoxDNA"]={x.w.begin(),x.w.end()};}
     void loadExtra(const ExtraData& d) override {auto it=d.arrays.find("blackBoxDNA");if(it==d.arrays.end()||it->second.size()!=48)return;blackbox::DNA x;for(int i=0;i<48;++i)x.w[i]=(float)blackbox::bound(it->second[i],-1,1);if(blackbox::validate(x)){publish(x);}}
-    void process(const Ctx& c,const float* const* in,float* const* out) override {auto& v=st[std::clamp(c.voice,0,kMaxVoices-1)];if(v.generation!=blockGen&&v.fade>=1){v.old=v.current;v.current=block;v.b=v.a;v.br=v.ar;v.fade=0;v.generation=blockGen;}for(int i=0;i<c.n;++i){double hz=pitchToFreq((float)blackbox::bound(SG_IN(0,0)[i],-100,150));hz=blackbox::bound(hz,0,c.sr*.2);double a=blackbox::bound(SG_IN(1,0)[i],-1,1),b=blackbox::bound(SG_IN(2,0)[i],-1,1),mem=blackbox::bound(SG_IN(3,0)[i],0,1),free=blackbox::bound(SG_IN(4,0)[i],0,1),vol=blackbox::bound(SG_IN(5,0)[i],0,1);int count=std::clamp(int(p(2)*7)+1,1,8);double l[2],r[2];for(int k=0;k<2;++k){double x=v.a.tick(v.old,hz,c.sr*2,a,b,mem,free,count),y=v.b.tick(v.current,hz,c.sr*2,a,b,mem,free,count);l[k]=x+(y-x)*v.fade;double xr=v.ar.tick(v.old,hz,c.sr*2,b,a,mem,free,count),yr=v.br.tick(v.current,hz,c.sr*2,b,a,mem,free,count);r[k]=xr+(yr-xr)*v.fade;}double previous=v.fade;v.fade=std::min(1.,v.fade+1./(c.sr*(.05+.45*p(7))));if(previous<1&&v.fade>=1){v.a=v.b;v.ar=v.br;v.old=v.current;}double voices=c.perVoice?(c.gi?kMaxVoices:kMaxVoices):1.;SG_OUT(0,0)[i]=(float)v.l.tick(v.dl.process(l[0],l[1]),c.sr,vol,voices);SG_OUT(0,1)[i]=(float)v.r.tick(v.dr.process(r[0],r[1]),c.sr,vol,voices);if(v.l.fault||v.r.fault){rollback=true;v.l.fault=v.r.fault=false;}SG_OUT(1,0)[i]=(float)blackbox::bound(v.b.h[0],-1,1);SG_OUT(1,1)[i]=(float)blackbox::bound(v.br.h[0],-1,1);SG_OUT(2,0)[i]=SG_OUT(2,1)[i]=(float)v.l.gain;}}
+    void process(const Ctx& c,const float* const* in,float* const* out) override {auto& v=st[std::clamp(c.voice,0,kMaxVoices-1)];if(v.generation!=blockGen&&v.fade>=1){v.old=v.current;v.current=block;v.a=v.b;v.ar=v.br;v.fade=0;v.generation=blockGen;}for(int i=0;i<c.n;++i){double hz=pitchToFreq((float)blackbox::bound(SG_IN(0,0)[i],-100,150));hz=blackbox::bound(hz,0,c.sr*.2);double a=blackbox::bound(SG_IN(1,0)[i],-1,1),b=blackbox::bound(SG_IN(2,0)[i],-1,1),mem=blackbox::bound(SG_IN(3,0)[i],0,1),free=blackbox::bound(SG_IN(4,0)[i],0,1),vol=blackbox::bound(SG_IN(5,0)[i],0,1);int count=std::clamp(int(p(2)*7)+1,1,8);double l[2],r[2];
+        for(int k=0;k<2;++k){
+            if (v.fade>=1.) {
+                l[k]=v.b.tick(v.current,hz,c.sr*2,a,b,mem,free,count);
+                r[k]=v.br.tick(v.current,hz,c.sr*2,b,a,mem,free,count);
+                continue;
+            }
+            double x=v.a.tick(v.old,hz,c.sr*2,a,b,mem,free,count),y=v.b.tick(v.current,hz,c.sr*2,a,b,mem,free,count);l[k]=x+(y-x)*v.fade;double xr=v.ar.tick(v.old,hz,c.sr*2,b,a,mem,free,count),yr=v.br.tick(v.current,hz,c.sr*2,b,a,mem,free,count);r[k]=xr+(yr-xr)*v.fade;}double previous=v.fade;v.fade=std::min(1.,v.fade+1./(c.sr*(.05+.45*p(7))));if(previous<1&&v.fade>=1){v.a=v.b;v.ar=v.br;v.old=v.current;}double voices=c.perVoice?(c.gi?kMaxVoices:kMaxVoices):1.;SG_OUT(0,0)[i]=(float)v.l.tick(v.dl.process(static_cast<float>(l[0]),static_cast<float>(l[1])),c.sr,vol,voices);SG_OUT(0,1)[i]=(float)v.r.tick(v.dr.process(static_cast<float>(r[0]),static_cast<float>(r[1])),c.sr,vol,voices);if(v.l.fault||v.r.fault){rollback=true;v.l.fault=v.r.fault=false;}SG_OUT(1,0)[i]=(float)blackbox::bound(v.b.h[0],-1,1);SG_OUT(1,1)[i]=(float)blackbox::bound(v.br.h[0],-1,1);SG_OUT(2,0)[i]=SG_OUT(2,1)[i]=(float)v.l.gain;}}
+};
+
+// Dedicated polyphonic, audio-rate controlled instrument models.
+template<bool Brass>
+struct PhysicalInstrumentNode : VNode<std::conditional_t<Brass,instrument::BrassVoice,instrument::AcousticVoice>>
+{
+    using State = std::conditional_t<Brass,instrument::BrassVoice,instrument::AcousticVoice>;
+    using Base = VNode<State>;
+    explicit PhysicalInstrumentNode (const NodeSpec& sp) : Base (sp) {}
+    void prepare (float rate) override
+    {
+        Node::prepare (rate);
+        for(auto& voice:this->st) voice=State{};
+    }
+    void noteOn (int voice,const VoiceInfo&) override
+    {
+        if constexpr(!Brass) this->st[std::clamp(voice,0,kMaxVoices-1)].retrigger();
+    }
+    void process (const Ctx& c,const float* const* in,float* const* out) override
+    {
+        auto& v=this->st[std::clamp(c.voice,0,kMaxVoices-1)];
+        const int profile=this->pi(0), modes=this->pi(5);
+        for(int i=0;i<c.n;++i)
+        {
+            const double hz=pitchToFreq(SG_IN(0,0)[i]);
+            const bool gate=SG_IN(1,0)[i]>.5f;
+            const double vel=SG_IN(2,0)[i];
+            const double drive=SG_IN(3,0)[i], bright=SG_IN(4,0)[i], body=SG_IN(5,0)[i];
+            const double level=instrument::bounded(SG_IN(6,0)[i],0,4,.8);
+            double result;
+            if constexpr(Brass) result=v.tick(hz,c.sr,gate,vel,drive,bright,body,profile,modes);
+            else result=v.tick(hz,c.sr,gate,vel,drive,bright,body,SG_IN(7,0)[i],profile,modes);
+            SG_OUT(0,0)[i]=SG_OUT(0,1)[i]=(float)(result*level);
+        }
+    }
 };
 
 void registerOscModules (Registry& r)
 {
+    {
+        auto s=mk("brass_model","Brass Model",Category::Osc,
+            "Band-limited lip-inspired periodic flow and bore radiation model. Six brass profiles, audio-rate pressure, brightness and body.");
+        s.params={choice("Profile",std::vector<std::string>(instrument::brassNames.begin(),instrument::brassNames.end())),
+                  prm("Pressure",0,1,.65f),prm("Brightness",0,1,.55f),prm("Body",0,1,.55f),
+                  prm("Level",0,1,.9f),prmInt("Modes",4,24,16)};
+        s.ins={pin("Pitch",SigType::Pitch,-1,InMode::Add,DefSrc::NotePitch),
+               pin("Gate",SigType::Gate,-1,InMode::Replace,DefSrc::NoteGate),
+               pin("Velocity",SigType::Mod,-1,InMode::Replace,DefSrc::Velocity),
+               pin("Pressure",SigType::Mod,1),pin("Brightness",SigType::Mod,2),
+               pin("Body",SigType::Mod,3),pin("Level",SigType::Mod,4)};
+        s.outs={pout("Out",SigType::Audio)};
+        reg<PhysicalInstrumentNode<true>>(r,s);
+    }
+    {
+        auto s=mk("acoustic_model","Acoustic Model",Category::Osc,
+            "Damped modal instrument model with stiffness, strike coupling and body radiation. Plucked, struck and sustained profiles. Nyquist-guarded partials.");
+        s.params={choice("Profile",std::vector<std::string>(instrument::acousticNames.begin(),instrument::acousticNames.end())),
+                  prm("Strike",0,1,.65f),prm("Brightness",0,1,.55f),prm("Body",0,1,.55f),
+                  prm("Level",0,1,.9f),prmInt("Modes",4,24,16),prm("Decay",.08f,8,1.4f,"s",.5f)};
+        s.ins={pin("Pitch",SigType::Pitch,-1,InMode::Add,DefSrc::NotePitch),
+               pin("Gate",SigType::Gate,-1,InMode::Replace,DefSrc::NoteGate),
+               pin("Velocity",SigType::Mod,-1,InMode::Replace,DefSrc::Velocity),
+               pin("Strike",SigType::Mod,1),pin("Brightness",SigType::Mod,2),
+               pin("Body",SigType::Mod,3),pin("Level",SigType::Mod,4),pin("Decay",SigType::Mod,6)};
+        s.outs={pout("Out",SigType::Audio)};
+        reg<PhysicalInstrumentNode<false>>(r,s);
+    }
     {auto s=mk("true_black_box","True Black Box",Category::Osc,"Bounded recurrent neural oscillator. Evolve or Freeze; independent attenuation and frequency guard. Experimental.");s.params={prm("Evolution",0,1,.2f),prm("Freedom",0,1,.5f),prm("Complexity",0,1,.5f),prm("Memory",0,1,.5f),prm("Volume",0,1,.063f),prm("Input A",-1,1,0),prm("Input B",-1,1,0),prm("Continuity",0,1,.5f),choice("Mode",{"Evolve","Freeze"})};s.ins={pin("Pitch",SigType::Pitch,-1,InMode::Add,DefSrc::NotePitch),pin("Neural A",SigType::Mod,5),pin("Neural B",SigType::Mod,6),pin("Memory",SigType::Mod,3),pin("Freedom",SigType::Mod,1),pin("Volume",SigType::Mod,4)};s.outs={pout("Out",SigType::Audio),pout("Neural CV",SigType::Mod),pout("Safety Gain",SigType::Mod)};reg<TrueBlackBoxNode>(r,s);}
     { auto s=mk("beyond_physics", "Beyond Physics", Category::Osc,
       "FP64 modal matter oscillator. Morph string, membrane, plate, shell, crystal and fluid-inspired spectra. Pitch Lock preserves the fundamental; Free Matter allows physical detuning. Force and Strike excite the modal bank. Expand MF for all material controls and audio-rate ports.");
