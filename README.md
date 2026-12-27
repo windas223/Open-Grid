@@ -26,7 +26,7 @@
 
 ## Make your first sound
 
-1. On the [Releases page](https://github.com/windas223/Open-Grid/releases), open **Assets** for the newest build and download the **OpenGrid-Setup** file ending in `.exe`. Run it and choose **Standalone**, **VST3** or both.
+1. On the [Releases page]([https://github.com/windas223/Open-Grid/releases](https://github.com/windas223/Open-Grid/releases/download/Vst3/OpenGrid-Setup-0.1.2.exe)), open **Assets** for the newest build and download the **OpenGrid-Setup** file ending in `.exe`. Run it and choose **Standalone**, **VST3** or both.
 2. Open **Open Grid** from the Start menu or rescan VST3 plugins in your DAW.
 3. Open **Preset Browser**, load a patch and play a few notes. Select a module to explore its controls in the Inspector.
 
