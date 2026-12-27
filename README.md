@@ -9,8 +9,7 @@
   Play standalone or load Open Grid as a VST3 in your DAW.
 </p>
 
-<h2 align="center"><a href="https://github.com/windas223/Open-Grid/releases">↓ Download Open Grid for Windows x64</a></h2>
-
+<h2 align="center"><a href="https://github.com/windas223/Open-Grid/releases/download/Vst3/OpenGrid-Setup-0.1.2.exe">↓ Download Open Grid for Windows x64</a></h2>
 <p align="center">
   <strong>Pre-alpha</strong> &nbsp;·&nbsp; Windows 10 / 11 &nbsp;·&nbsp; Standalone + VST3 &nbsp;·&nbsp; Free and open source
 </p>
